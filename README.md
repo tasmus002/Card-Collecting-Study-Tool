@@ -1,10 +1,10 @@
-# Card-Collecting-Study-Tool
-Name is a work in progress
+# Celestudy
 
-CCST is a website that helps motivate students to study by making it rewarding. Combining studying---something most people consider boring, and card collecting---something most people consider fun.
+Celestudy helps motivate students to study by making it rewarding, combining focused study sessions with celebrity card collecting.
 
 ## Technology Stack
-- Frontend: HTML, CSS, JavaScript, React.js
+- Frontend prototype: HTML, CSS, and JavaScript (no build step)
+- Planned frontend: React.js
 - Backend: Node.js, Express.js
 - Database: PostgreSQL
 - AI Integration: GitHub Copilot
@@ -13,7 +13,23 @@ CCST is a website that helps motivate students to study by making it rewarding. 
 - CI/CD: GitHub Actions
 
 ## Getting Started
-1. Clone the repository: https://github.com/tasmus002/Card-Collecting-Study-Tool.git
-2. Install dependencies: `npm install`
-3. Set up environment variables: 
-4. Start the app: `npm run dev`
+The current frontend is a static prototype; it does not need a backend or npm dependencies.
+
+1. Open `frontend/index.html` in a browser, or serve the frontend locally:
+   `python -m http.server 8000 --directory frontend`
+2. If using the local server, visit `http://localhost:8000`.
+
+### Run with Docker
+
+Build and start the static site with Docker Compose:
+
+```sh
+docker compose up --build
+```
+
+Open `http://localhost:8080`. To stop the container, press `Ctrl+C` or run
+`docker compose down`.
+
+The prototype includes a 25-minute study timer, celebrity card sets, token boosts,
+classes, a calendar and to-do list, and an 8-slot collection binder. Progress is
+saved in the browser's local storage.

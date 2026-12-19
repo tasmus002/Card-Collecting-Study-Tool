@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f4f0">
+    <title>Celestudy — Focus, collect, repeat</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="#" data-view-link="dashboard" aria-label="Celestudy home">
+          <span class="brand-mark">s<span>+</span></span>
+          <span>cele<span class="brand-light">study</span></span>
+        </a>
+        <div class="sidebar-label">YOUR SPACE</div>
+        <nav class="main-nav" aria-label="Main navigation">
+          <button class="nav-link active" data-view-link="dashboard"><span class="nav-icon">⌂</span>Home</button>
+          <button class="nav-link" data-view-link="collection"><span class="nav-icon">▣</span>My collection</button>
+          <button class="nav-link" data-view-link="planner"><span class="nav-icon">▦</span>Calendar & tasks</button>
+          <button class="nav-link" data-view-link="profile"><span class="nav-icon">◉</span>My profile</button>
+        </nav>
+        <div class="sidebar-label classes-label">MY CLASSES <span id="class-count">0/7</span></div>
+        <div id="sidebar-classes" class="sidebar-classes"></div>
+        <button class="add-class-link" data-action="add-class"><span>＋</span> Add a class</button>
+        <div class="sidebar-bottom">
+          <div class="streak-card">
+            <div class="streak-icon">✦</div>
+            <div><strong>Small steps add up.</strong><p>Every focused minute counts.</p></div>
+          </div>
+          <button class="profile-mini" data-view-link="profile">
+            <span class="avatar">J</span>
+            <span class="profile-mini-name"><strong>Jamie Parker</strong><small>Curious collector</small></span>
+            <span class="profile-more">···</span>
+          </button>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <div class="breadcrumb"><span>My space</span><span class="crumb-divider">/</span><strong id="page-crumb">Home</strong></div>
+          <div class="topbar-right">
+            <span class="today-label" id="today-label"></span>
+            <span class="token-pill"><span>✦</span><strong id="token-count">0</strong><small>tokens</small></span>
+            <button class="mobile-menu" aria-label="Open navigation" data-action="toggle-menu">☰</button>
+          </div>
+        </header>
+        <div id="view" class="view-content"></div>
+        <footer class="footer-note">Made for your next little breakthrough <span>✦</span></footer>
+      </main>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <dialog id="class-dialog" class="dialog">
+      <form id="class-form" method="dialog">
+        <button type="button" class="dialog-close" data-action="close-dialog" aria-label="Close">×</button>
+        <div class="eyebrow">A LITTLE ORGANIZATION</div>
+        <h2>Add a class</h2>
+        <p>Keep all your subjects in one place. You can add up to 7.</p>
+        <label for="class-name">Class name</label>
+        <input id="class-name" name="name" maxlength="28" placeholder="e.g. Modern History" required>
+        <label for="class-color">Pick a color</label>
+        <select id="class-color" name="color">
+          <option value="lilac">Lilac</option><option value="peach">Peach</option>
+          <option value="mint">Mint</option><option value="blue">Blue</option>
+          <option value="yellow">Butter</option>
+        </select>
+        <button class="button button-primary dialog-submit" type="submit">Add class <span>→</span></button>
+      </form>
+    </dialog>
+    <script src="app.js"></script>
+  </body>
+</html>
