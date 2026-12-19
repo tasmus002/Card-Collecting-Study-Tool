@@ -30,6 +30,8 @@ docker compose up --build
 Open `http://localhost:8080`. To stop the container, press `Ctrl+C` or run
 `docker compose down`.
 
-The prototype includes a 25-minute study timer, celebrity card sets, token boosts,
-classes, a calendar and to-do list, and an 8-slot collection binder. Progress is
+The prototype includes an adjustable 1–180-minute focus timer with optional
+5-minute breaks, card drops every 25 focused minutes (with progress carried
+between sessions), celebrity card sets, token boosts, classes, a calendar and
+to-do list, profile achievements, and an 8-slot collection binder. Progress is
 saved in the browser's local storage.

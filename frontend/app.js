@@ -48,11 +48,28 @@ const SETS = {
     ]
   }
 };
+const BADGES = [
+  { id: "first-session", title: "First Focus", icon: "◉", kind: "sessions", target: 1, description: "Complete your first focus timer session." },
+  { id: "first-card", title: "First Pull", icon: "✦", kind: "drops", target: 1, description: "Get your first celebrity card drop." },
+  { id: "streak-3", title: "Finding a Rhythm", icon: "3", kind: "streak", target: 3, description: "Study for at least 25 minutes and get a card on 3 consecutive days." },
+  { id: "streak-7", title: "A Week of Focus", icon: "7", kind: "streak", target: 7, description: "Study for at least 25 minutes and get a card on 7 consecutive days." },
+  { id: "streak-14", title: "Two Weeks Strong", icon: "14", kind: "streak", target: 14, description: "Study for at least 25 minutes and get a card on 14 consecutive days." },
+  { id: "streak-25", title: "Unstoppable", icon: "25", kind: "streak", target: 25, description: "Study for at least 25 minutes and get a card on 25 consecutive days." },
+  { id: "streak-50", title: "Legendary Focus", icon: "50", kind: "streak", target: 50, description: "Study for at least 25 minutes and get a card on 50 consecutive days." },
+  ...Object.entries(SETS).map(([setId, set]) => ({
+    id: `set-${setId}`, title: `${set.name} Fan`, icon: set.emoji, kind: "set", setId,
+    target: set.people.length, description: `Collect every card in the ${set.name} set.`
+  }))
+];
 const COLOR_CLASS = { lilac: "color-lilac", peach: "color-peach", mint: "color-mint", blue: "color-blue", yellow: "color-yellow" };
 const STORE_KEY = "study-club-v1";
 const freshState = () => ({
   view: "dashboard", activeSet: "kpop", owned: {}, classes: [], tasks: [],
-  tokens: 0, tokenRemainder: 0, focusSeconds: 0, timerSeconds: 1500, timerRunning: false,
+  tokens: 0, tokenRemainder: 0, focusSeconds: 0, cardProgressSeconds: 0,
+  focusDurationSeconds: 1500, timerSeconds: 1500, timerRunning: false,
+  timerMode: "focus", sessionComplete: false, pendingDrops: [],
+  completedFocusSessions: 0, totalCardDrops: 0, dailyFocusSeconds: {},
+  qualifiedStudyDays: [], earnedBadgeIds: [],
   boostedCelebrity: null, calendarMonth: new Date().getMonth(), calendarYear: new Date().getFullYear(),
   selectedDate: dateKey(new Date()), binder: Array(8).fill(null)
 });
@@ -66,7 +83,20 @@ function loadState() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY));
     if (!saved) return freshState();
-    return { ...freshState(), ...saved, timerRunning: false, binder: Array.isArray(saved.binder) ? saved.binder.slice(0, 8) : Array(8).fill(null) };
+    const restored = { ...freshState(), ...saved, timerRunning: false, binder: Array.isArray(saved.binder) ? saved.binder.slice(0, 8) : Array(8).fill(null) };
+    restored.focusDurationSeconds = Number.isFinite(saved.focusDurationSeconds) ? Math.max(60, Math.min(10800, saved.focusDurationSeconds)) : 1500;
+    restored.timerMode = saved.timerMode === "break" ? "break" : "focus";
+    restored.timerSeconds = Number.isFinite(saved.timerSeconds) ? Math.max(0, Math.min(restored.timerMode === "break" ? 300 : restored.focusDurationSeconds, saved.timerSeconds)) : restored.focusDurationSeconds;
+    restored.cardProgressSeconds = Number.isFinite(saved.cardProgressSeconds) ? Math.max(0, saved.cardProgressSeconds) : 0;
+    restored.sessionComplete = Boolean(saved.sessionComplete);
+    restored.pendingDrops = Array.isArray(saved.pendingDrops) ? saved.pendingDrops : [];
+    const ownedCardCount = Object.values(restored.owned || {}).reduce((total, cards) => total + (Array.isArray(cards) ? cards.length : 0), 0);
+    restored.completedFocusSessions = Math.max(Number.isFinite(saved.completedFocusSessions) ? saved.completedFocusSessions : 0, ownedCardCount ? 1 : 0);
+    restored.totalCardDrops = Math.max(Number.isFinite(saved.totalCardDrops) ? saved.totalCardDrops : 0, ownedCardCount);
+    restored.dailyFocusSeconds = saved.dailyFocusSeconds && typeof saved.dailyFocusSeconds === "object" ? saved.dailyFocusSeconds : {};
+    restored.qualifiedStudyDays = Array.isArray(saved.qualifiedStudyDays) ? saved.qualifiedStudyDays : [];
+    restored.earnedBadgeIds = Array.isArray(saved.earnedBadgeIds) ? saved.earnedBadgeIds : [];
+    return restored;
   } catch (error) {
     console.warn("Could not load saved study data.", error);
     return freshState();
@@ -74,6 +104,7 @@ function loadState() {
 }
 let state = loadState();
 let activeFilter = "all";
+let achievementPage = 0;
 let toastTimeout;
 const view = document.getElementById("view");
 function save() {
@@ -85,6 +116,67 @@ function escapeHtml(value) {
 }
 function getOwned(setId) { return state.owned[setId] || []; }
 function getPerson(setId, index) { return SETS[setId]?.people[index] || null; }
+function awardBadge(badgeId) {
+  if (!state.earnedBadgeIds.includes(badgeId)) state.earnedBadgeIds.push(badgeId);
+}
+function shiftDateKey(date, days) {
+  const [year, month, day] = date.split("-").map(Number);
+  const shifted = new Date(year, month - 1, day);
+  shifted.setDate(shifted.getDate() + days);
+  return dateKey(shifted);
+}
+function getLongestStudyStreak() {
+  const dates = [...new Set(state.qualifiedStudyDays)].sort();
+  let longest = 0;
+  let streak = 0;
+  let previous = "";
+  dates.forEach(date => {
+    streak = previous && shiftDateKey(previous, 1) === date ? streak + 1 : 1;
+    longest = Math.max(longest, streak);
+    previous = date;
+  });
+  return longest;
+}
+function getCurrentStudyStreak() {
+  const qualified = new Set(state.qualifiedStudyDays);
+  let current = dateKey(new Date());
+  if (!qualified.has(current)) current = shiftDateKey(current, -1);
+  if (!qualified.has(current)) return 0;
+  let streak = 0;
+  while (qualified.has(current)) {
+    streak++;
+    current = shiftDateKey(current, -1);
+  }
+  return streak;
+}
+function getBadgeProgress(badge) {
+  const earned = state.earnedBadgeIds.includes(badge.id);
+  if (badge.kind === "sessions") {
+    const sessions = Math.max(state.completedFocusSessions, earned ? 1 : 0);
+    return { value: sessions, label: `${sessions} / 1 session` };
+  }
+  if (badge.kind === "drops") {
+    const drops = Math.max(state.totalCardDrops, earned ? 1 : 0);
+    return { value: drops, label: `${drops} / 1 card drop` };
+  }
+  if (badge.kind === "streak") {
+    const streak = Math.max(getCurrentStudyStreak(), earned ? badge.target : 0);
+    return { value: streak, label: `${streak} / ${badge.target} consecutive days` };
+  }
+  const count = getOwned(badge.setId).length;
+  return { value: count, label: `${count} / ${badge.target} cards` };
+}
+function syncEarnedBadges() {
+  if (state.completedFocusSessions > 0) awardBadge("first-session");
+  if (state.totalCardDrops > 0 || Object.values(state.owned).some(cards => cards.length > 0)) awardBadge("first-card");
+  for (const [setId, set] of Object.entries(SETS)) {
+    if (getOwned(setId).length >= set.people.length) awardBadge(`set-${setId}`);
+  }
+  const longestStreak = getLongestStudyStreak();
+  for (const badge of BADGES) {
+    if (badge.kind === "streak" && longestStreak >= badge.target) awardBadge(badge.id);
+  }
+}
 function showToast(message) {
   const toast = document.getElementById("toast");
   toast.textContent = message;
@@ -103,11 +195,13 @@ function updateChrome() {
   document.title = `${labels[state.view] || "Home"} — Celestudy`;
 }
 function render() {
+  syncEarnedBadges();
   updateChrome();
   if (state.view === "collection") renderCollection();
   else if (state.view === "planner") renderPlanner();
   else if (state.view === "profile") renderProfile();
   else renderDashboard();
+  renderSessionDialog();
   save();
 }
 function personCard(person, index, setId, owned) {
@@ -128,23 +222,38 @@ function setTabs(selected, actionName = "choose-set", all = false) {
 function renderDashboard() {
   const currentOwned = getOwned(state.activeSet).length;
   const tasks = state.tasks.filter(task => task.date === state.selectedDate).slice(0, 3);
-  const timerProgress = Math.max(0, Math.min(1, (1500 - state.timerSeconds) / 1500));
+  const timerDuration = state.timerMode === "break" ? 300 : state.focusDurationSeconds;
+  const timerProgress = Math.max(0, Math.min(1, (timerDuration - state.timerSeconds) / timerDuration));
   const degrees = Math.round(timerProgress * 360);
   const timerText = `${String(Math.floor(state.timerSeconds / 60)).padStart(2, "0")}:${String(state.timerSeconds % 60).padStart(2, "0")}`;
+  const progressToNextDrop = state.cardProgressSeconds % 1500;
+  const waitingDrops = Math.floor(state.cardProgressSeconds / 1500);
+  const minutesUntilDrop = Math.ceil((1500 - progressToNextDrop) / 60);
+  const dropProgress = Math.round(progressToNextDrop / 1500 * 100);
+  const timerLabel = state.timerMode === "break" ? "TAKE A BREATHER" : state.timerRunning ? "YOU'VE GOT THIS" : "READY WHEN YOU ARE";
+  const timerHeading = state.sessionComplete ? "Nice work finishing your session." : state.timerMode === "break" ? "Your 5-minute break." : state.timerRunning ? "You're in your focus zone." : "Make this time yours.";
+  const timerDescription = state.timerMode === "break" ? "Stretch, get some water, or just let your mind wander." : `Study for ${Math.ceil(state.focusDurationSeconds / 60)} minutes. Your card progress carries over between sessions.`;
+  const timerAction = state.timerMode === "break"
+    ? state.timerRunning ? `<button class="button button-outline" data-action="pause-timer">Pause break</button><button class="button button-light" data-action="skip-break">Skip break</button>` : `<button class="button button-primary" data-action="resume-break">Resume break <span>→</span></button><button class="button button-light" data-action="skip-break">Skip break</button>`
+    : state.sessionComplete ? `<span class="session-finished-label">Session complete · choose what’s next in the pop-up</span>`
+      : state.timerRunning ? `<button class="button button-primary" data-action="pause-timer">Pause session</button><button class="button button-outline" data-action="reset-timer">Reset</button>`
+        : `<button class="button button-primary" data-action="start-timer">${state.timerSeconds < state.focusDurationSeconds ? "Resume session" : "Start focusing"} <span>→</span></button><button class="button button-outline" data-action="reset-timer">Reset</button>`;
   view.innerHTML = `
     <div class="page-heading"><div><div class="eyebrow">YOUR LITTLE CORNER OF THE INTERNET</div><h1>Good ${greeting()}, Jamie <span class="banner-spark">✦</span></h1><p>A little focus today goes a long way. Ready when you are.</p></div></div>
     <div class="dashboard-grid">
       <div class="left-stack">
-        <section class="welcome-banner"><div class="eyebrow">YOUR NEXT REWARD IS WAITING</div><h2>Focus a little. Collect a lot.</h2><p>Finish a 25-minute focus session to reveal a new celebrity card.</p></section>
+        <section class="welcome-banner"><div class="eyebrow">YOUR NEXT REWARD IS WAITING</div><h2>Focus a little. Collect a lot.</h2><p>Every 25 focused minutes gets you closer to a surprise card drop.</p></section>
         <section class="panel timer-panel">
-          <div class="panel-header"><div><h2 class="panel-title">Focus timer</h2><p class="panel-subtitle">One cozy session, one surprise card</p></div><span class="eyebrow">POMODORO</span></div>
+          <div class="panel-header"><div><h2 class="panel-title">Focus timer</h2><p class="panel-subtitle">Study, take a breather, and keep your progress</p></div><span class="eyebrow">${state.timerMode === "break" ? "BREAK" : "FOCUS"}</span></div>
           <div class="timer-content">
-            <div class="timer-ring" style="--progress:${degrees}deg"><div class="timer-ring-inner"><span class="timer-time">${timerText}</span><span class="timer-label">${state.timerRunning ? "YOU'VE GOT THIS" : "READY WHEN YOU ARE"}</span></div></div>
-            <div class="timer-info"><h3>${state.timerRunning ? "You're in your focus zone." : "Make this time yours."}</h3><p>Stay focused for 25 minutes and earn a card from your selected set.</p>
-              <div class="timer-controls"><button class="button button-primary" data-action="${state.timerRunning ? "pause-timer" : "start-timer"}">${state.timerRunning ? "Pause session" : (state.timerSeconds < 1500 ? "Resume session" : "Start focusing")} <span>→</span></button><button class="button button-outline" data-action="reset-timer" aria-label="Reset timer">Reset</button></div>
+            <div class="timer-ring" style="--progress:${degrees}deg"><div class="timer-ring-inner"><span class="timer-time">${timerText}</span><span class="timer-label">${timerLabel}</span></div></div>
+            <div class="timer-info"><h3>${timerHeading}</h3><p>${timerDescription}</p>
+              <div class="timer-controls">${timerAction}</div>
             </div>
           </div>
-          <div class="timer-foot"><span><span class="tiny-token">✦</span>Every 5 focused minutes earns 1 token</span><strong>${state.tokenRemainder}/5 min to next token</strong></div>
+          ${state.timerMode === "focus" ? `<div class="timer-settings"><label for="focus-minutes">Focus length</label><input id="focus-minutes" type="number" min="1" max="180" step="1" value="${Math.ceil(state.focusDurationSeconds / 60)}" ${state.timerRunning || state.sessionComplete ? "disabled" : ""}><span>minutes</span><button class="button button-outline button-small" data-action="set-duration" ${state.timerRunning || state.sessionComplete ? "disabled" : ""}>Set</button><small>1–180 min · e.g. 90 for 1½ hours</small></div>` : ""}
+          <div class="drop-progress"><div class="drop-progress-copy"><span><strong>${waitingDrops ? `${waitingDrops} card${waitingDrops === 1 ? "" : "s"} ready at session end` : "Next card drop"}</strong> · ${minutesUntilDrop} min to go</span><span>${Math.floor(progressToNextDrop / 60)} / 25 min</span></div><div class="drop-progress-track"><span style="width:${dropProgress}%"></span></div></div>
+          <div class="timer-foot"><span><span class="tiny-token">✦</span>Every 5 focused minutes earns 1 token</span><strong>${Math.floor(state.focusSeconds / 60)}/5 min to next token</strong></div>
         </section>
         <section class="panel set-panel">
           <div class="panel-header"><div><h2 class="panel-title">Choose your card set</h2><p class="panel-subtitle">Your next pull comes from this collection</p></div></div>
@@ -225,13 +334,30 @@ function renderPlanner() {
       </section>
     </div>`;
 }
+function badgeTile(badge, earned) {
+  return `<button class="badge-tile ${earned ? "earned" : "locked"}" data-action="show-badge" data-badge="${badge.id}">
+    <span class="badge-icon">${badge.icon}</span><strong>${escapeHtml(badge.title)}</strong>
+    <small>${earned ? "Earned · view details" : "Locked · tap to learn more"}</small>
+  </button>`;
+}
 function renderProfile() {
   const filled = state.binder.filter(Boolean).length;
   const ownedTotal = Object.values(state.owned).reduce((sum, items) => sum + items.length, 0);
+  const earnedBadges = BADGES.filter(badge => state.earnedBadgeIds.includes(badge.id));
+  const lockedBadges = BADGES.filter(badge => !state.earnedBadgeIds.includes(badge.id));
+  const badgePageCount = Math.ceil(earnedBadges.length / 3);
+  achievementPage = Math.min(achievementPage, Math.max(0, badgePageCount - 1));
+  const visibleEarned = earnedBadges.slice(achievementPage * 3, achievementPage * 3 + 3);
   view.innerHTML = `
     <div class="page-heading"><div><div class="eyebrow">A SPACE THAT'S ALL YOURS</div><h1>My profile</h1><p>A little corner to show off your growing collection.</p></div></div>
     <section class="panel page-panel">
       <div class="profile-hero"><span class="avatar">J</span><div><h2>Jamie Parker</h2><p>Curious collector · Studying one session at a time</p></div><div class="profile-stats"><div class="profile-stat"><strong>${ownedTotal}</strong><small>cards collected</small></div><div class="profile-stat"><strong>${state.tokens}</strong><small>tokens saved</small></div><div class="profile-stat"><strong>${filled}/8</strong><small>binder slots</small></div></div></div>
+    </section>
+    <section class="panel achievements-panel">
+      <div class="panel-header achievement-header"><div><h2 class="panel-title">Achievements</h2><p class="panel-subtitle">${earnedBadges.length} of ${BADGES.length} badges earned</p></div><div class="badge-carousel-controls"><span>${earnedBadges.length ? `${achievementPage + 1} / ${badgePageCount}` : "No badges yet"}</span><button data-action="badges-prev" aria-label="Previous earned badges" ${achievementPage === 0 ? "disabled" : ""}>‹</button><button data-action="badges-next" aria-label="Next earned badges" ${achievementPage >= badgePageCount - 1 ? "disabled" : ""}>›</button></div></div>
+      <div class="earned-badges-row">${visibleEarned.length ? visibleEarned.map(badge => badgeTile(badge, true)).join("") : `<div class="badges-empty">Your earned badges will show up here. Every first step counts.</div>`}</div>
+      <div class="locked-badges-heading"><h3>Still to unlock</h3><span>${lockedBadges.length} badges</span></div>
+      <div class="locked-badges-grid">${lockedBadges.map(badge => badgeTile(badge, false)).join("") || `<div class="badges-empty">You've earned every badge. Incredible work!</div>`}</div>
     </section>
     <section class="panel binder-panel">
       <div class="panel-header binder-head"><div><h2 class="panel-title">My favorite cards</h2><p>Pick up to 8 collected cards to show off in your binder.</p></div><span class="eyebrow">THE SHOWCASE</span></div>
@@ -243,6 +369,24 @@ function renderProfile() {
         return `<div class="binder-slot filled"><div class="card-art ${COLOR_CLASS[color]}"><span class="card-monogram">${initials}</span></div><span class="binder-name">${escapeHtml(name)}</span><button data-action="remove-slot" data-slot="${slot}">Remove from binder</button></div>`;
       }).join("")}</div>
     </section>`;
+}
+function openBadgeDetails(badgeId) {
+  const badge = BADGES.find(item => item.id === badgeId);
+  if (!badge) return;
+  const dialog = document.getElementById("badge-dialog");
+  const earned = state.earnedBadgeIds.includes(badge.id);
+  const progress = getBadgeProgress(badge);
+  const percent = Math.min(100, Math.round(progress.value / badge.target * 100));
+  dialog.innerHTML = `
+    <button class="dialog-close" data-action="close-badge" aria-label="Close">×</button>
+    <div class="badge-detail-icon ${earned ? "earned" : "locked"}">${badge.icon}</div>
+    <div class="eyebrow">${earned ? "BADGE EARNED" : "BADGE IN PROGRESS"}</div>
+    <h2 id="badge-dialog-title">${escapeHtml(badge.title)}</h2>
+    <p>${escapeHtml(badge.description)}</p>
+    <div class="badge-progress-label"><span>${earned ? "Completed" : "Your progress"}</span><strong>${escapeHtml(progress.label)}</strong></div>
+    <div class="badge-progress-track"><span style="width:${percent}%"></span></div>
+    <button class="button button-outline badge-dialog-done" data-action="close-badge">Close</button>`;
+  dialog.showModal();
 }
 function addTask(title, date) {
   state.tasks.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, title: title.trim(), date, done: false });
@@ -258,33 +402,88 @@ function openClassDialog() {
 function drawCard() {
   const setId = state.activeSet;
   const people = SETS[setId].people;
-  const weights = people.map((_, index) => state.boostedCelebrity?.set === setId && state.boostedCelebrity.index === index ? 8 : 1);
+  const boostApplies = state.boostedCelebrity?.set === setId;
+  const weights = people.map((_, index) => boostApplies && state.boostedCelebrity.index === index ? 8 : 1);
   const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
   let choice = Math.random() * totalWeight;
   let index = 0;
   for (let i = 0; i < weights.length; i++) { choice -= weights[i]; if (choice < 0) { index = i; break; } }
   const person = people[index];
   const duplicate = getOwned(setId).includes(index);
-  if (!duplicate) state.owned[setId] = [...getOwned(setId), index];
-  state.boostedCelebrity = null;
-  render();
-  showToast(duplicate ? `You pulled ${person[0]} again — keep going!` : `New card unlocked: ${person[0]}!`);
+  if (!duplicate) {
+    state.owned[setId] = [...getOwned(setId), index];
+    if (state.owned[setId].length >= people.length) awardBadge(`set-${setId}`);
+  }
+  if (boostApplies) state.boostedCelebrity = null;
+  return { set: setId, index, duplicate };
+}
+function renderSessionDialog() {
+  const dialog = document.getElementById("session-dialog");
+  if (!state.sessionComplete) {
+    if (dialog.open) dialog.close();
+    return;
+  }
+  const nextMinutes = Math.ceil((1500 - state.cardProgressSeconds) / 60);
+  const drops = state.pendingDrops.map(drop => {
+    const person = getPerson(drop.set, drop.index);
+    if (!person) return "";
+    const [name, description, initials, color, rarity] = person;
+    return `<article class="drop-card"><div class="card-art ${COLOR_CLASS[color]}"><span class="card-monogram">${initials}</span></div><div class="drop-card-copy"><span class="rarity">${rarity}</span><strong>${escapeHtml(name)}</strong><small>${escapeHtml(description)}${drop.duplicate ? " · Duplicate" : ""}</small></div></article>`;
+  }).join("");
+  const result = state.pendingDrops.length
+    ? `<div class="drop-results">${drops}</div><p class="session-next-drop">${nextMinutes} more focused minutes until your next drop.</p>`
+    : `<div class="no-drop-result"><span>✦</span><strong>Session complete!</strong><p>You have ${Math.floor(state.cardProgressSeconds / 60)} focused minutes carried over. ${nextMinutes} more minutes until your next card.</p></div>`;
+  dialog.innerHTML = `
+    <div class="eyebrow">NICE WORK SHOWING UP</div>
+    <h2 id="session-dialog-title">${state.pendingDrops.length > 1 ? `${state.pendingDrops.length} cards dropped!` : state.pendingDrops.length ? "A new card is yours!" : "Focus session complete"}</h2>
+    ${result}
+    <div class="session-dialog-actions"><button class="button button-outline" data-action="restart-focus">Start another focus session</button><button class="button button-primary" data-action="take-break">Take a 5-minute break <span>→</span></button></div>`;
+  if (!dialog.open) dialog.showModal();
 }
 function tickTimer() {
   if (!state.timerRunning) return;
   state.timerSeconds--;
-  state.focusSeconds++;
-  if (state.focusSeconds >= 300) {
-    state.focusSeconds -= 300;
-    state.tokens++;
-    showToast("You earned a focus token! ✦");
+  if (state.timerMode === "focus") {
+    state.focusSeconds++;
+    state.cardProgressSeconds++;
+    const today = dateKey(new Date());
+    state.dailyFocusSeconds[today] = (state.dailyFocusSeconds[today] || 0) + 1;
+    if (state.focusSeconds >= 300) {
+      state.focusSeconds -= 300;
+      state.tokens++;
+      showToast("You earned a focus token! ✦");
+    }
   }
   if (state.timerSeconds <= 0) {
     state.timerSeconds = 0;
     state.timerRunning = false;
-    save();
+    if (state.timerMode === "break") {
+      state.timerMode = "focus";
+      state.timerSeconds = state.focusDurationSeconds;
+      render();
+      showToast("Break's over. Your next focus session is ready.");
+      return;
+    }
+    state.pendingDrops = [];
+    const dropCount = Math.floor(state.cardProgressSeconds / 1500);
+    state.cardProgressSeconds %= 1500;
+    for (let i = 0; i < dropCount; i++) state.pendingDrops.push(drawCard());
+    state.completedFocusSessions++;
+    awardBadge("first-session");
+    if (dropCount > 0) {
+      state.totalCardDrops += dropCount;
+      awardBadge("first-card");
+      const today = dateKey(new Date());
+      if (state.dailyFocusSeconds[today] >= 1500 && !state.qualifiedStudyDays.includes(today)) {
+        state.qualifiedStudyDays.push(today);
+        const streak = getCurrentStudyStreak();
+        for (const badge of BADGES) {
+          if (badge.kind === "streak" && streak >= badge.target) awardBadge(badge.id);
+        }
+      }
+    }
+    state.sessionComplete = true;
     render();
-    drawCard();
     return;
   }
   updateTimerDisplay();
@@ -296,15 +495,23 @@ function updateTimerDisplay() {
   const ring = view.querySelector(".timer-ring");
   if (!time || !ring) return;
   time.textContent = `${String(Math.floor(state.timerSeconds / 60)).padStart(2, "0")}:${String(state.timerSeconds % 60).padStart(2, "0")}`;
-  ring.style.setProperty("--progress", `${Math.round((1500 - state.timerSeconds) / 1500 * 360)}deg`);
+  const timerDuration = state.timerMode === "break" ? 300 : state.focusDurationSeconds;
+  ring.style.setProperty("--progress", `${Math.round((timerDuration - state.timerSeconds) / timerDuration * 360)}deg`);
   const label = view.querySelector(".timer-label");
-  if (label) label.textContent = "YOU'VE GOT THIS";
+  if (label) label.textContent = state.timerMode === "break" ? "TAKE A BREATHER" : "YOU'VE GOT THIS";
   const h3 = view.querySelector(".timer-info h3");
-  if (h3) h3.textContent = "You're in your focus zone.";
-  const start = view.querySelector('[data-action="pause-timer"]');
-  if (start) start.innerHTML = "Pause session <span>→</span>";
+  if (h3) h3.textContent = state.timerMode === "break" ? "Your 5-minute break." : "You're in your focus zone.";
   const tokenProgress = view.querySelector(".timer-foot strong");
   if (tokenProgress) tokenProgress.textContent = `${Math.floor(state.focusSeconds / 60)}/5 min to next token`;
+  const dropProgress = view.querySelector(".drop-progress");
+  if (dropProgress) {
+    const progressToNextDrop = state.cardProgressSeconds % 1500;
+    const waitingDrops = Math.floor(state.cardProgressSeconds / 1500);
+    const minutes = Math.ceil((1500 - progressToNextDrop) / 60);
+    dropProgress.querySelector(".drop-progress-copy span:first-child").innerHTML = `<strong>${waitingDrops ? `${waitingDrops} card${waitingDrops === 1 ? "" : "s"} ready at session end` : "Next card drop"}</strong> · ${minutes} min to go`;
+    dropProgress.querySelector(".drop-progress-copy span:last-child").textContent = `${Math.floor(progressToNextDrop / 60)} / 25 min`;
+    dropProgress.querySelector(".drop-progress-track span").style.width = `${Math.round(progressToNextDrop / 1500 * 100)}%`;
+  }
   document.getElementById("token-count").textContent = state.tokens;
 }
 function boostCard(setId, index) {
@@ -337,13 +544,52 @@ document.addEventListener("click", event => {
   }
   const button = event.target.closest("[data-action]");
   if (!button) return;
-  const { action, set, index, id, date, slot } = button.dataset;
+  const { action, set, index, id, date, slot, badge } = button.dataset;
   if (action === "add-class") openClassDialog();
   else if (action === "choose-set") { state.activeSet = set; render(); showToast(`${SETS[set].name} added as your active card set.`); }
   else if (action === "filter-set") { activeFilter = set; renderCollection(); }
-  else if (action === "start-timer") { state.timerRunning = true; render(); }
+  else if (action === "start-timer") {
+    state.timerMode = "focus";
+    if (state.timerSeconds <= 0) state.timerSeconds = state.focusDurationSeconds;
+    state.sessionComplete = false;
+    state.timerRunning = true;
+    render();
+  }
   else if (action === "pause-timer") { state.timerRunning = false; render(); }
-  else if (action === "reset-timer") { state.timerRunning = false; state.timerSeconds = 1500; render(); }
+  else if (action === "reset-timer") { state.timerRunning = false; state.timerMode = "focus"; state.timerSeconds = state.focusDurationSeconds; render(); }
+  else if (action === "set-duration") {
+    const input = document.getElementById("focus-minutes");
+    const minutes = Number(input.value);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180) { showToast("Choose a focus length between 1 and 180 minutes."); return; }
+    state.focusDurationSeconds = minutes * 60;
+    state.timerSeconds = state.focusDurationSeconds;
+    render();
+    showToast(`Focus timer set to ${minutes} minutes.`);
+  }
+  else if (action === "take-break") {
+    document.getElementById("session-dialog").close();
+    state.sessionComplete = false;
+    state.pendingDrops = [];
+    state.timerMode = "break";
+    state.timerSeconds = 300;
+    state.timerRunning = true;
+    render();
+  }
+  else if (action === "restart-focus") {
+    document.getElementById("session-dialog").close();
+    state.sessionComplete = false;
+    state.pendingDrops = [];
+    state.timerMode = "focus";
+    state.timerSeconds = state.focusDurationSeconds;
+    state.timerRunning = true;
+    render();
+  }
+  else if (action === "resume-break") { state.timerMode = "break"; state.timerRunning = true; render(); }
+  else if (action === "skip-break") { state.timerMode = "focus"; state.timerRunning = false; state.timerSeconds = state.focusDurationSeconds; render(); }
+  else if (action === "show-badge") openBadgeDetails(badge);
+  else if (action === "close-badge") document.getElementById("badge-dialog").close();
+  else if (action === "badges-prev") { achievementPage = Math.max(0, achievementPage - 1); renderProfile(); }
+  else if (action === "badges-next") { achievementPage++; renderProfile(); }
   else if (action === "toggle-menu") document.querySelector(".sidebar").classList.toggle("open");
   else if (action === "boost") boostCard(set, Number(index));
   else if (action === "month-back" || action === "month-forward") {
