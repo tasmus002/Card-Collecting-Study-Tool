@@ -5,10 +5,10 @@ Celestudy helps motivate students to study by making it rewarding, combining foc
 ## Technology Stack
 - Frontend prototype: HTML, CSS, and JavaScript (no build step)
 - Planned frontend: React.js
-- Backend: Node.js, Express.js
-- Database: PostgreSQL
+- Backend: Node.js health API (starter)
+- Database: PostgreSQL (planned; not connected)
 - AI Integration: GitHub Copilot
-- Deployment: Docker, Google Cloud (Cloud Run)
+- Deployment: Docker, Google Cloud (Cloud Run and Cloud Build)
 - Version Control: Git, GitHub
 - CI/CD: GitHub Actions
 
@@ -41,3 +41,32 @@ image filename as its ID and is grouped under its category; K-pop cards also
 include the artist's group. Card drops show the matching image, category, and
 celebrity name. The catalog is part of this static prototype rather than a
 server-backed database.
+
+### Deploy to Google Cloud Run
+
+The Cloud Build configs build and deploy the frontend and backend independently.
+The frontend is public; the API is private by default and currently only exposes
+a `/health` endpoint. The static frontend does not call the API yet.
+
+Before the first build, select your project, enable the required APIs, and create
+the Artifact Registry repository:
+
+```sh
+gcloud config set project YOUR_PROJECT_ID
+gcloud services enable cloudbuild.googleapis.com run.googleapis.com artifactregistry.googleapis.com
+gcloud artifacts repositories create celestudy --repository-format=docker --location=us-central1
+```
+
+Grant the Cloud Build service account permission to push images and deploy Cloud
+Run services (`roles/artifactregistry.writer`, `roles/run.admin`, and
+`roles/iam.serviceAccountUser`). Then run these commands from the repository root:
+
+```sh
+gcloud builds submit --config=frontend/cloudbuild.yaml .
+gcloud builds submit --config=backend/cloudbuild.yaml .
+```
+
+Both configs default to `us-central1` and the `celestudy` Artifact Registry
+repository. Override `_REGION` or `_AR_REPOSITORY` with Cloud Build substitutions
+if needed. The frontend build config reuses the repository-root `Dockerfile`;
+the backend has its own Dockerfile and requires no npm dependencies.
