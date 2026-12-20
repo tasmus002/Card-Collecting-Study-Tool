@@ -1,0 +1,19 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function verifiedOwner(userId) {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.uid == userId;
+    }
+
+    match /suggestions/{userId}/{imageName} {
+      allow read: if verifiedOwner(userId);
+      allow create: if verifiedOwner(userId)
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if verifiedOwner(userId);
+      allow update: if false;
+    }
+  }
+}

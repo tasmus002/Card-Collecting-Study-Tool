@@ -1,0 +1,30 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verifiedUser() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    match /suggestions/{suggestionId} {
+      allow read: if verifiedUser() && resource.data.uid == request.auth.uid;
+      allow create: if verifiedUser()
+        && request.resource.data.keys().hasAll(['uid', 'setId', 'name', 'group', 'imagePath', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['uid', 'setId', 'name', 'group', 'imagePath', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.setId in ['hosts', 'actors', 'singers', 'kpop']
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.group is string
+        && request.resource.data.group.size() <= 60
+        && (request.resource.data.setId == 'kpop'
+          ? request.resource.data.group.size() >= 2
+          : request.resource.data.group == '')
+        && request.resource.data.imagePath.matches(
+          'suggestions/' + request.auth.uid + '/' + suggestionId + '\\.(jpg|png|webp)'
+        )
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

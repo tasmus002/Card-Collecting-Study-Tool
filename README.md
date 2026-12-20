@@ -8,10 +8,12 @@ collectible celebrity-card collection.
 - **Frontend:** Interactive static HTML, CSS, and JavaScript prototype in
   `frontend/`. It has a focus timer (1–180 minutes), optional five-minute
   breaks, a card drop for every 25 focused minutes (with progress carried
-  between sessions), card sets, token boosts, classes, a calendar and task
-  list, achievements, and an eight-slot binder.
+  between sessions), selectable card sets (including a pool of all sets),
+  duplicate cards that can be kept or exchanged for 10 tokens, token boosts,
+  classes, a calendar and task list, achievements, and an eight-slot binder.
 - **Saved data:** The frontend stores progress in the browser's local storage.
-  Data is local to that browser and is not synchronized to a server.
+  Card suggestions are shared through Firebase Authentication, Cloud Firestore,
+  and Cloud Storage after Firebase is configured.
 - **Backend:** A minimal Node.js HTTP service in `backend/` with a `GET
   /health` endpoint. It has no database and is not currently connected to the
   frontend.
@@ -20,8 +22,8 @@ collectible celebrity-card collection.
   public access; the API is private by default. A recent frontend build created
   its Docker image, but its push failed because the `celestudy` Artifact
   Registry repository did not exist in the selected Google Cloud project.
-- **Not implemented yet:** Server-side accounts or persistence, frontend/API
-  integration, a database, and an AI feature inside the running app.
+- **Not implemented yet:** Cloud synchronization for study progress, an in-app
+  suggestion review workflow, and an AI feature inside the running app.
 
 ## Technology
 
@@ -30,6 +32,32 @@ collectible celebrity-card collection.
 - Local containers: Docker and Docker Compose
 - Cloud deployment: Google Cloud Build, Artifact Registry, and Cloud Run
 - Development assistance: GitHub Copilot (see [AI tool usage](#ai-tool-usage))
+
+## Configure shared card suggestions
+
+Shared suggestions use Firebase email/password authentication, Cloud Firestore,
+and Cloud Storage. They are stored for review and do not enter card drops
+automatically. To enable them:
+
+1. Create a Firebase project and register a web app. In Firebase Authentication,
+   enable the **Email/Password** provider. Create a Firestore database and enable
+   Firebase Storage. Add the app's local and deployed domains to Authentication's
+   **Authorized domains** list.
+2. Copy the web app's `apiKey`, `authDomain`, `projectId`, and `storageBucket`
+   into `frontend/firebase-config.js`. These are public client configuration
+   values; access is controlled by the security rules, not by hiding the API key.
+3. From the repository root, deploy the included Firestore and Storage rules
+   with the Firebase CLI:
+
+   ```sh
+   firebase deploy --only firestore:rules,storage
+   ```
+
+The rules require verified email accounts, limit submissions to the signed-in
+user, and restrict uploaded images to JPEG, PNG, or WebP files up to 5 MB.
+Firebase setup is required for the suggestion form; the rest of the app works
+without it. The Firebase project owner can review submissions in the Firebase
+console.
 
 ## Run locally
 

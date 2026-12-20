@@ -56,7 +56,7 @@ const BADGES = [
 const COLOR_CLASS = { lilac: "color-lilac", peach: "color-peach", mint: "color-mint", blue: "color-blue", yellow: "color-yellow" };
 const STORE_KEY = "study-club-v1";
 const freshState = () => ({
-  view: "dashboard", activeSet: "kpop", owned: {}, classes: [], tasks: [], cardCatalogVersion: 2,
+  view: "dashboard", activeSet: "kpop", owned: {}, duplicates: [], classes: [], tasks: [], cardCatalogVersion: 2,
   tokens: 0, tokenRemainder: 0, focusSeconds: 0, cardProgressSeconds: 0,
   focusDurationSeconds: 1500, timerSeconds: 1500, timerRunning: false,
   timerMode: "focus", sessionComplete: false, pendingDrops: [],
@@ -81,6 +81,10 @@ function loadState() {
       binder: catalogChanged ? Array(8).fill(null) : Array.isArray(saved.binder) ? saved.binder.slice(0, 8) : Array(8).fill(null),
       cardCatalogVersion: 2
     };
+    restored.activeSet = saved.activeSet === "all" || Object.hasOwn(SETS, saved.activeSet) ? saved.activeSet : "kpop";
+    restored.duplicates = Array.isArray(saved.duplicates)
+      ? saved.duplicates.filter(copy => copy && typeof copy.id === "string" && Object.hasOwn(SETS, copy.set) && SETS[copy.set].cards.some(card => card.id === copy.cardId))
+      : [];
     if (catalogChanged) {
       restored.owned = {};
     }
@@ -111,6 +115,36 @@ let state = loadState();
 let activeFilter = "all";
 let achievementPage = 0;
 let toastTimeout;
+let currentUser = null;
+let authMode = "signin";
+let firebaseAuth = null;
+let firestore = null;
+let storage = null;
+let firebaseSetupError = "";
+const firebaseConfig = window.CELESTUDY_FIREBASE_CONFIG;
+const firebaseConfigured = Boolean(firebaseConfig?.apiKey && firebaseConfig?.projectId && firebaseConfig?.authDomain && firebaseConfig?.storageBucket);
+if (firebaseConfigured && window.firebase) {
+  try {
+    const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
+    firebaseAuth = app.auth();
+    firestore = app.firestore();
+    storage = app.storage();
+    firebaseAuth.onAuthStateChanged(user => {
+      currentUser = user;
+      const dialog = document.getElementById("suggestion-dialog");
+      if (dialog.open) renderSuggestionDialog();
+    }, error => {
+      console.error("Could not check the Firebase sign-in state.", error);
+      firebaseSetupError = "Could not check sign-in status. Please reload and try again.";
+      if (document.getElementById("suggestion-dialog").open) renderSuggestionDialog();
+    });
+  } catch (error) {
+    console.error("Could not initialize Firebase.", error);
+    firebaseSetupError = "Firebase could not be initialized. Check the project configuration.";
+  }
+} else if (firebaseConfigured) {
+  firebaseSetupError = "Firebase SDK did not load. Check your connection and reload.";
+}
 const view = document.getElementById("view");
 function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
@@ -212,20 +246,23 @@ function render() {
 }
 function personCard(person, index, setId, owned) {
   const isOwned = owned.includes(person.id);
+  const duplicateCount = state.duplicates.filter(copy => copy.set === setId && copy.cardId === person.id).length;
   return `<article class="celebrity-card ${isOwned ? "" : "locked"}">
     <div class="card-art ${COLOR_CLASS[person.color]} ${isOwned ? "card-art-image" : ""}">${isOwned ? `<img class="card-image" src="${escapeHtml(person.image)}" alt="${escapeHtml(person.name)} card">` : `<span class="card-monogram">?</span>`}<span class="card-number">NO. ${String(index + 1).padStart(2, "0")}</span><span class="card-status">${isOwned ? "Collected" : "Not found"}</span></div>
     <div class="card-body"><h3 class="card-name">${isOwned ? escapeHtml(person.name) : "Mystery card"}</h3>
       <div class="card-detail">${isOwned ? escapeHtml(person.description) : "Keep studying to discover"}</div>
       <div class="card-footer"><span class="rarity">${person.rarity}</span>${isOwned ? "" : `<button class="card-boost-button" data-action="boost" data-set="${setId}" data-index="${index}" title="Spend 3 tokens to boost this celebrity">✦ boost</button>`}</div>
+      ${duplicateCount ? `<div class="duplicate-inventory"><span>${duplicateCount} extra cop${duplicateCount === 1 ? "y" : "ies"} kept</span><button class="card-boost-button" data-action="exchange-duplicate" data-duplicate-id="${state.duplicates.find(copy => copy.set === setId && copy.cardId === person.id).id}">Exchange one · +10 tokens</button></div>` : ""}
     </div>
   </article>`;
 }
-function setTabs(selected, actionName = "choose-set", all = false) {
-  return `${all ? `<button class="filter-chip ${selected === "all" ? "active" : ""}" data-action="filter-set" data-set="all">All sets</button>` : ""}
+function setTabs(selected, actionName = "choose-set", all = false, includeAll = false) {
+  return `${all ? `<button class="filter-chip ${selected === "all" ? "active" : ""}" data-action="filter-set" data-set="all">All sets</button>` : includeAll ? `<button class="set-choice ${selected === "all" ? "selected" : ""}" data-action="${actionName}" data-set="all"><span class="set-emoji">🌟</span><span class="set-name">All sets</span></button>` : ""}
     ${Object.entries(SETS).map(([id, set]) => `<button class="${all ? "filter-chip" : "set-choice"} ${selected === id ? "selected" : ""}" data-action="${actionName}" data-set="${id}">${all ? "" : `<span class="set-emoji">${set.emoji}</span>`}<span class="${all ? "" : "set-name"}">${set.name}</span></button>`).join("")}`;
 }
 function renderDashboard() {
-  const currentOwned = getOwned(state.activeSet).length;
+  const activeCards = state.activeSet === "all" ? Object.keys(SETS).flatMap(id => getOwned(id)).length : getOwned(state.activeSet).length;
+  const activeCardTotal = state.activeSet === "all" ? Object.values(SETS).reduce((total, set) => total + set.cards.length, 0) : SETS[state.activeSet].cards.length;
   const tasks = state.tasks.filter(task => task.date === state.selectedDate).slice(0, 3);
   const timerDuration = state.timerMode === "break" ? 300 : state.focusDurationSeconds;
   const timerProgress = Math.max(0, Math.min(1, (timerDuration - state.timerSeconds) / timerDuration));
@@ -262,8 +299,8 @@ function renderDashboard() {
         </section>
         <section class="panel set-panel">
           <div class="panel-header"><div><h2 class="panel-title">Choose your card set</h2><p class="panel-subtitle">Your next pull comes from this collection</p></div></div>
-          <div class="set-grid">${setTabs(state.activeSet)}</div>
-          <div class="set-foot"><span>${SETS[state.activeSet].emoji} ${currentOwned} of ${SETS[state.activeSet].cards.length} collected</span><button class="text-link" data-view-link="collection">View collection →</button></div>
+          <div class="set-grid">${setTabs(state.activeSet, "choose-set", false, true)}</div>
+          <div class="set-foot"><span>${state.activeSet === "all" ? "🌟" : SETS[state.activeSet].emoji} ${activeCards} of ${activeCardTotal} collected</span><button class="text-link" data-view-link="collection">View collection →</button></div>
         </section>
       </div>
       <div class="right-stack">
@@ -296,7 +333,7 @@ function renderCollection() {
   const collected = cards.filter(item => getOwned(item.id).includes(item.person.id)).length;
   const total = cards.length;
   view.innerHTML = `
-    <div class="page-heading"><div><div class="eyebrow">EVERY CARD HAS A STORY</div><h1>My collection</h1><p>Collect your favorites one focused session at a time.</p></div><div class="collection-summary"><span><strong>${collected}</strong> / ${total} cards</span><span>✦ ${state.tokens} tokens</span></div></div>
+    <div class="page-heading"><div><div class="eyebrow">EVERY CARD HAS A STORY</div><h1>My collection</h1><p>Collect your favorites one focused session at a time.</p></div><div class="collection-heading-actions"><div class="collection-summary"><span><strong>${collected}</strong> / ${total} cards</span><span>✦ ${state.tokens} tokens</span></div><button class="button button-primary button-small" data-action="suggest-card">Suggest a card</button></div></div>
     <div class="set-filter">${setTabs(activeFilter, "filter-set", true)}</div>
     ${collected === 0 && activeFilter !== "all" ? `<div class="empty-state"><strong>Your collection is just getting started</strong>Choose this set and finish a 25-minute focus session to reveal your first card.<br><br><button class="button button-primary button-small" data-action="choose-set" data-set="${chosenSet}">Choose ${SETS[chosenSet].name} set</button></div>` : ""}
     <div class="collection-grid">${cards.map(item => personCard(item.person, item.index, item.id, getOwned(item.id))).join("")}</div>`;
@@ -404,22 +441,26 @@ function openClassDialog() {
   document.getElementById("class-name").focus();
 }
 function drawCard() {
-  const setId = state.activeSet;
-  const cards = SETS[setId].cards;
-  const boostApplies = state.boostedCelebrity?.set === setId;
-  const weights = cards.map((_, index) => boostApplies && state.boostedCelebrity.index === index ? 8 : 1);
+  const cards = state.activeSet === "all"
+    ? Object.entries(SETS).flatMap(([setId, set]) => set.cards.map((person, index) => ({ set: setId, person, index })))
+    : SETS[state.activeSet].cards.map((person, index) => ({ set: state.activeSet, person, index }));
+  const weights = cards.map(card => state.boostedCelebrity?.set === card.set && state.boostedCelebrity.index === card.index ? 8 : 1);
   const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
   let choice = Math.random() * totalWeight;
-  let index = 0;
-  for (let i = 0; i < weights.length; i++) { choice -= weights[i]; if (choice < 0) { index = i; break; } }
-  const person = cards[index];
+  let selected = 0;
+  for (let i = 0; i < weights.length; i++) { choice -= weights[i]; if (choice < 0) { selected = i; break; } }
+  const { set: setId, person, index } = cards[selected];
   const duplicate = getOwned(setId).includes(person.id);
+  let duplicateId = null;
   if (!duplicate) {
     state.owned[setId] = [...getOwned(setId), person.id];
-    if (state.owned[setId].length >= cards.length) awardBadge(`set-${setId}`);
+    if (state.owned[setId].length >= SETS[setId].cards.length) awardBadge(`set-${setId}`);
+  } else {
+    duplicateId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    state.duplicates.push({ id: duplicateId, set: setId, cardId: person.id });
   }
-  if (boostApplies) state.boostedCelebrity = null;
-  return { set: setId, index, duplicate };
+  if (state.boostedCelebrity?.set === setId) state.boostedCelebrity = null;
+  return { set: setId, index, duplicate, duplicateId, status: duplicate ? "pending" : null };
 }
 function renderSessionDialog() {
   const dialog = document.getElementById("session-dialog");
@@ -431,7 +472,10 @@ function renderSessionDialog() {
   const drops = state.pendingDrops.map(drop => {
     const person = getPerson(drop.set, drop.index);
     if (!person) return "";
-    return `<article class="drop-card"><img class="drop-card-image" src="${escapeHtml(person.image)}" alt="${escapeHtml(person.name)} card"><div class="drop-card-copy"><span class="drop-category">${escapeHtml(SETS[drop.set].name)}</span><strong>${escapeHtml(person.name)}</strong><small>${escapeHtml(person.description)}${drop.duplicate ? " · Duplicate" : ""}</small></div></article>`;
+    const duplicateActions = drop.duplicate
+      ? `<div class="drop-duplicate-actions">${drop.status === "exchanged" ? `<span>Exchanged for 10 tokens</span>` : drop.status === "kept" ? `<span>Duplicate kept</span>` : `<button class="button button-outline button-small" data-action="keep-duplicate" data-drop-id="${drop.duplicateId}">Keep duplicate</button><button class="button button-light button-small" data-action="exchange-duplicate" data-duplicate-id="${drop.duplicateId}">Exchange · 10 tokens</button>`}</div>`
+      : "";
+    return `<article class="drop-card"><img class="drop-card-image" src="${escapeHtml(person.image)}" alt="${escapeHtml(person.name)} card"><div class="drop-card-copy"><span class="drop-category">${escapeHtml(SETS[drop.set].name)}</span><strong>${escapeHtml(person.name)}</strong><small>${escapeHtml(person.description)}${drop.duplicate ? " · Duplicate" : ""}</small>${duplicateActions}</div></article>`;
   }).join("");
   const result = state.pendingDrops.length
     ? `<div class="drop-results">${drops}</div><p class="session-next-drop">${nextMinutes} more focused minutes until your next drop.</p>`
@@ -537,6 +581,128 @@ function fillBinder(slot) {
   state.binder[slot] = ownedCards[selected - 1];
   render();
 }
+function keepDuplicate(dropId) {
+  const drop = state.pendingDrops.find(item => item.duplicateId === dropId && item.status === "pending");
+  if (!drop) return;
+  drop.status = "kept";
+  render();
+}
+function exchangeDuplicate(duplicateId) {
+  const duplicateIndex = state.duplicates.findIndex(copy => copy.id === duplicateId);
+  if (duplicateIndex < 0) { showToast("That duplicate is no longer available."); return; }
+  state.duplicates.splice(duplicateIndex, 1);
+  const drop = state.pendingDrops.find(item => item.duplicateId === duplicateId);
+  if (drop) drop.status = "exchanged";
+  state.tokens += 10;
+  render();
+  showToast("Duplicate exchanged for 10 tokens. ✦");
+}
+function openSuggestionDialog() {
+  renderSuggestionDialog();
+  document.getElementById("suggestion-dialog").showModal();
+}
+function renderSuggestionDialog() {
+  const dialog = document.getElementById("suggestion-dialog");
+  if (!dialog) return;
+  const closeButton = `<button type="button" class="dialog-close" data-action="close-suggestion" aria-label="Close">×</button>`;
+  if (!firebaseConfigured || !firebaseAuth || !firestore || !storage) {
+    dialog.innerHTML = `${closeButton}<div class="eyebrow">HELP GROW THE COLLECTION</div><h2 id="suggestion-dialog-title">Firebase setup needed</h2><p>${escapeHtml(firebaseSetupError || "Configure Firebase in frontend/firebase-config.js and deploy the security rules to enable shared suggestions.")}</p>`;
+    return;
+  }
+  if (!currentUser) {
+    const signingIn = authMode === "signin";
+    dialog.innerHTML = `${closeButton}<div class="eyebrow">SHARED CARD SUGGESTIONS</div><h2 id="suggestion-dialog-title">${signingIn ? "Sign in to suggest a card" : "Create your account"}</h2><p>Use a verified email address to submit a card idea to the shared collection.</p>
+      <form id="auth-form" data-auth-mode="${signingIn ? "signin" : "signup"}">
+        <label for="auth-email">Email address</label><input id="auth-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+        <label for="auth-password">Password</label><input id="auth-password" name="password" type="password" autocomplete="${signingIn ? "current-password" : "new-password"}" minlength="6" required>
+        <button class="button button-primary dialog-submit" type="submit">${signingIn ? "Sign in" : "Create account"} <span>→</span></button>
+      </form>
+      <div class="auth-dialog-links"><button class="text-link" type="button" data-action="toggle-auth-mode">${signingIn ? "Create an account" : "Already have an account? Sign in"}</button>${signingIn ? `<button class="text-link" type="button" data-action="reset-password">Forgot password?</button>` : ""}</div>`;
+    return;
+  }
+  if (!currentUser.emailVerified) {
+    dialog.innerHTML = `${closeButton}<div class="eyebrow">VERIFY YOUR EMAIL</div><h2 id="suggestion-dialog-title">Check your inbox</h2><p>We sent a verification link to ${escapeHtml(currentUser.email)}. Verify your email before submitting a suggestion.</p><div class="auth-dialog-links"><button class="button button-primary button-small" data-action="refresh-user">I've verified my email</button><button class="text-link" data-action="send-verification">Resend verification</button><button class="text-link" data-action="sign-out">Sign out</button></div>`;
+    return;
+  }
+  dialog.innerHTML = `${closeButton}<div class="eyebrow">HELP GROW THE COLLECTION</div><h2 id="suggestion-dialog-title">Suggest a new card</h2><p>Suggestions are shared with the Celestudy team for review. They won't enter card drops automatically.</p>
+    <div class="suggestion-user">Signed in as ${escapeHtml(currentUser.email)} <button class="text-link" data-action="sign-out">Sign out</button></div>
+    <form id="suggestion-form">
+      <label for="suggestion-set">Card set</label><select id="suggestion-set" name="setId" required>${Object.entries(SETS).map(([id, set]) => `<option value="${id}">${escapeHtml(set.name)}</option>`).join("")}</select>
+      <label for="suggestion-name">Celebrity name</label><input id="suggestion-name" name="name" maxlength="80" required>
+      <div id="suggestion-group-field" hidden><label for="suggestion-group">K-pop group</label><input id="suggestion-group" name="group" maxlength="60"></div>
+      <label for="suggestion-image">Card image (3:4 ratio)</label><input id="suggestion-image" name="image" type="file" accept="image/jpeg,image/png,image/webp" required>
+      <small class="suggestion-help">JPEG, PNG, or WebP · 3:4 portrait · max 5 MB</small>
+      <button class="button button-primary dialog-submit" type="submit">Submit suggestion <span>→</span></button>
+    </form>`;
+  updateSuggestionGroupField();
+}
+function updateSuggestionGroupField() {
+  const setSelect = document.getElementById("suggestion-set");
+  const groupField = document.getElementById("suggestion-group-field");
+  const groupInput = document.getElementById("suggestion-group");
+  if (!setSelect || !groupField || !groupInput) return;
+  const isKpop = setSelect.value === "kpop";
+  groupField.hidden = !isKpop;
+  groupInput.required = isKpop;
+}
+async function submitSuggestion(form) {
+  if (!currentUser || !currentUser.emailVerified) { showToast("Verify your email before submitting a suggestion."); return; }
+  const data = new FormData(form);
+  const setId = String(data.get("setId") || "");
+  const name = String(data.get("name") || "").trim();
+  const group = setId === "kpop" ? String(data.get("group") || "").trim() : "";
+  const file = data.get("image");
+  if (!Object.hasOwn(SETS, setId) || name.length < 2 || name.length > 80 || (setId === "kpop" && (group.length < 2 || group.length > 60))) {
+    showToast("Enter a celebrity name and the required set details.");
+    return;
+  }
+  if (!(file instanceof File) || !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+    showToast("Choose a JPEG, PNG, or WebP image smaller than 5 MB.");
+    return;
+  }
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+    if (Math.abs(bitmap.width / bitmap.height - 0.75) > 0.005) {
+      showToast("The image must have a 3:4 portrait ratio.");
+      return;
+    }
+  } catch (error) {
+    console.error("Could not read the suggested card image.", error);
+    showToast("This image could not be opened. Try another image.");
+    return;
+  } finally {
+    if (bitmap) bitmap.close();
+  }
+  const submitButton = form.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  const extension = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+  const suggestionId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  const imagePath = `suggestions/${currentUser.uid}/${suggestionId}.${extension}`;
+  try {
+    await storage.ref(imagePath).put(file, { contentType: file.type });
+    await firestore.collection("suggestions").doc(suggestionId).set({
+      uid: currentUser.uid,
+      setId,
+      name,
+      group,
+      imagePath,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    document.getElementById("suggestion-dialog").close();
+    showToast("Your card suggestion was submitted for review.");
+  } catch (error) {
+    console.error("Could not submit the card suggestion.", error);
+    try {
+      await storage.ref(imagePath).delete();
+    } catch (cleanupError) {
+      console.error("Could not remove the failed suggestion image upload.", cleanupError);
+    }
+    showToast("The suggestion couldn't be submitted. Please try again.");
+  } finally {
+    if (submitButton.isConnected) submitButton.disabled = false;
+  }
+}
 document.addEventListener("click", event => {
   const nav = event.target.closest("[data-view-link]");
   if (nav) {
@@ -549,7 +715,7 @@ document.addEventListener("click", event => {
   if (!button) return;
   const { action, set, index, id, date, slot, badge } = button.dataset;
   if (action === "add-class") openClassDialog();
-  else if (action === "choose-set") { state.activeSet = set; render(); showToast(`${SETS[set].name} added as your active card set.`); }
+  else if (action === "choose-set") { state.activeSet = set; render(); showToast(`${set === "all" ? "All sets" : SETS[set].name} selected for card drops.`); }
   else if (action === "filter-set") { activeFilter = set; renderCollection(); }
   else if (action === "start-timer") {
     state.timerMode = "focus";
@@ -595,6 +761,23 @@ document.addEventListener("click", event => {
   else if (action === "badges-next") { achievementPage++; renderProfile(); }
   else if (action === "toggle-menu") document.querySelector(".sidebar").classList.toggle("open");
   else if (action === "boost") boostCard(set, Number(index));
+  else if (action === "suggest-card") openSuggestionDialog();
+  else if (action === "close-suggestion") document.getElementById("suggestion-dialog").close();
+  else if (action === "toggle-auth-mode") { authMode = authMode === "signin" ? "signup" : "signin"; renderSuggestionDialog(); }
+  else if (action === "send-verification") {
+    currentUser.sendEmailVerification().then(() => showToast("A new verification email has been sent.")).catch(error => { console.error("Could not send verification email.", error); showToast("Could not send the verification email. Please try again."); });
+  }
+  else if (action === "refresh-user") {
+    currentUser.reload().then(() => currentUser.getIdToken(true)).then(() => { currentUser = firebaseAuth.currentUser; renderSuggestionDialog(); }).catch(error => { console.error("Could not refresh the account status.", error); showToast("Could not check verification status. Please try again."); });
+  }
+  else if (action === "sign-out") firebaseAuth.signOut().catch(error => { console.error("Could not sign out.", error); showToast("Could not sign out. Please try again."); });
+  else if (action === "reset-password") {
+    const email = document.getElementById("auth-email").value.trim();
+    if (!email) { showToast("Enter your email address first."); return; }
+    firebaseAuth.sendPasswordResetEmail(email).then(() => showToast("Password reset email sent.")).catch(error => { console.error("Could not send password reset email.", error); showToast("Could not send a reset email. Check the address and try again."); });
+  }
+  else if (action === "keep-duplicate") keepDuplicate(button.dataset.dropId);
+  else if (action === "exchange-duplicate") exchangeDuplicate(button.dataset.duplicateId);
   else if (action === "month-back" || action === "month-forward") {
     const shift = action === "month-back" ? -1 : 1;
     const month = new Date(state.calendarYear, state.calendarMonth + shift, 1);
@@ -611,9 +794,39 @@ document.addEventListener("change", event => {
     render();
   }
 });
-document.addEventListener("submit", event => {
+document.addEventListener("change", event => {
+  if (event.target.matches("#suggestion-set")) updateSuggestionGroupField();
+});
+document.addEventListener("submit", async event => {
   const form = event.target;
-  if (form.matches("#class-form")) {
+  if (form.matches("#auth-form")) {
+    event.preventDefault();
+    const data = new FormData(form);
+    const email = String(data.get("email") || "").trim();
+    const password = String(data.get("password") || "");
+    try {
+      if (form.dataset.authMode === "signup") {
+        const credential = await firebaseAuth.createUserWithEmailAndPassword(email, password);
+        try {
+          await credential.user.sendEmailVerification();
+        } catch (error) {
+          console.error("Could not send the account verification email.", error);
+          showToast("Account created, but the verification email could not be sent. Try resending it.");
+          return;
+        }
+        showToast("Account created. Verify your email to submit suggestions.");
+      } else {
+        await firebaseAuth.signInWithEmailAndPassword(email, password);
+        showToast("Signed in successfully.");
+      }
+    } catch (error) {
+      console.error("Could not complete the email sign-in action.", error);
+      showToast(error.code === "auth/weak-password" ? "Choose a password with at least 6 characters." : "Could not sign in or create the account. Check your details and try again.");
+    }
+  } else if (form.matches("#suggestion-form")) {
+    event.preventDefault();
+    await submitSuggestion(form);
+  } else if (form.matches("#class-form")) {
     event.preventDefault();
     const data = new FormData(form);
     const name = String(data.get("name") || "").trim();
