@@ -11,10 +11,9 @@ collectible celebrity-card collection.
   between sessions), selectable card sets (including a pool of all sets),
   duplicate cards that can be kept or exchanged for 10 tokens, token boosts,
   classes, a calendar and task list, achievements, and an eight-slot binder.
-- **Saved data:** The frontend stores progress in the browser's local storage.
-  Email/password accounts sync card collections, duplicates, tokens, badges,
-  and focus progress through Firebase. Profile details and optional pictures
-  are stored in Firestore and Cloud Storage.
+- **Saved data:** The frontend stores progress in this browser by default.
+  Optional Firebase email/password accounts can sync card collections,
+  duplicates, tokens, badges, and focus progress across devices.
 - **Backend:** A minimal Node.js HTTP service in `backend/` with a `GET
   /health` endpoint. It has no database and is not currently connected to the
   frontend.
@@ -34,12 +33,12 @@ collectible celebrity-card collection.
 - Cloud deployment: Google Cloud Build, Artifact Registry, and Cloud Run
 - Development assistance: GitHub Copilot (see [AI tool usage](#ai-tool-usage))
 
-## Configure Firebase accounts and suggestions
+## Optional Firebase accounts and suggestions
 
-Accounts, cloud-synced progress, profiles, and card suggestions use Firebase
-email/password authentication, Cloud Firestore, and Cloud Storage. Suggestions
-are stored for review and do not enter card drops automatically. To enable
-these features:
+The app works without Firebase: progress is saved in this browser, with no
+account or cloud service required. To enable optional accounts, cloud sync,
+profiles, and shared card suggestions, configure Firebase Authentication,
+Cloud Firestore, and Cloud Storage:
 
 1. Create a Firebase project and register a web app. In Firebase Authentication,
    enable the **Email/Password** provider. Create a Firestore database and enable
@@ -61,27 +60,22 @@ uploaded images to JPEG, PNG, or WebP files up to 5 MB. The username is unique
 and fixed after sign-up; the first name and profile picture can be changed
 later. New accounts import the current browser's guest progress; signing in to
 an existing account loads its cloud progress instead of merging unrelated guest
-progress. Firebase setup is required to sign in and use the study space. New
-accounts import the browser's saved guest progress. The Firebase project owner
-can review suggestions in the Firebase console.
+progress. Firebase may have usage limits or charges; skip this setup to keep
+the app local-only.
+The Firebase project owner can review suggestions in the Firebase console.
 
 ## Run locally
 
 ### Static frontend
 
-The app opens on the separate sign-in/sign-up page. Sign in or create an account
-there to continue to the study space. Firebase must be configured as described
-above; direct visits to the study space also return to the sign-in page when
-there is no signed-in account.
-
-Open `frontend/index.html` directly, or serve the folder with Python:
+Open `frontend/index.html` directly, or serve the folder with Python. No
+Firebase setup is needed for local-only use:
 
 ```sh
 python -m http.server 8000 --directory frontend
 ```
 
-Then open <http://localhost:8000> (the sign-in page is at
-<http://localhost:8000/auth.html>).
+Then open <http://localhost:8000>.
 
 ### Frontend with Docker Compose
 

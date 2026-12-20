@@ -150,20 +150,18 @@ if (firebaseConfigured && window.firebase) {
       firebaseSetupError = "Could not check sign-in status. Please reload and try again.";
       authLoadError = firebaseSetupError;
       authReady = true;
-      window.location.replace("auth.html");
+      render();
+      if (document.getElementById("suggestion-dialog").open) renderSuggestionDialog();
+      if (document.getElementById("account-dialog").open) renderAccountDialog();
     });
   } catch (error) {
     console.error("Could not initialize Firebase.", error);
     firebaseSetupError = "Firebase could not be initialized. Check the project configuration.";
     authReady = true;
-    window.location.replace("auth.html");
   }
 } else if (firebaseConfigured) {
   firebaseSetupError = "Firebase SDK did not load. Check your connection and reload.";
   authReady = true;
-  window.location.replace("auth.html");
-} else {
-  window.location.replace("auth.html");
 }
 function save() {
   const key = currentUser ? `${ACCOUNT_STATE_PREFIX}${currentUser.uid}` : STORE_KEY;
@@ -270,7 +268,16 @@ async function handleAuthStateChange(user) {
   authLoadError = "";
   currentUser = user;
   if (!user) {
-    window.location.replace("auth.html");
+    currentProfile = null;
+    pendingSignupState = null;
+    pendingSignupUid = null;
+    state = loadState();
+    authReady = true;
+    render();
+    const accountDialog = document.getElementById("account-dialog");
+    const suggestionDialog = document.getElementById("suggestion-dialog");
+    if (accountDialog.open) renderAccountDialog();
+    if (suggestionDialog.open) renderSuggestionDialog();
     return;
   }
   currentProfile = null;
@@ -281,8 +288,23 @@ async function handleAuthStateChange(user) {
     const profileSnapshot = await profileRef.get();
     if (currentUser?.uid !== user.uid) return;
     if (!profileSnapshot.exists) {
-      window.location.replace("auth.html");
-      return;
+      if (!signupInProgress && pendingSignupUid !== user.uid) pendingSignupState = null;
+      try {
+        const pending = localStorage.getItem(pendingSignupKey(user.uid));
+        if (pending) {
+          pendingSignupState = JSON.parse(pending);
+          pendingSignupUid = user.uid;
+        } else if (signupInProgress) {
+          pendingSignupUid = user.uid;
+        }
+      } catch (error) {
+        console.warn("Could not restore the pending sign-up progress.", error);
+      }
+      state = pendingSignupState && pendingSignupUid === user.uid
+        ? restoreState(pendingSignupState)
+        : loadState(accountStateKey(user.uid));
+      authReady = true;
+      render();
     } else {
       currentProfile = profileSnapshot.data();
       const localAccountState = loadState(accountStateKey(user.uid));
@@ -300,7 +322,6 @@ async function handleAuthStateChange(user) {
       if (currentUser?.uid !== user.uid) return;
       authReady = true;
       render();
-      document.documentElement.classList.remove("auth-pending");
     }
   } catch (error) {
     if (currentUser?.uid !== user.uid) return;
@@ -308,7 +329,6 @@ async function handleAuthStateChange(user) {
     authLoadError = "Your account data couldn't be loaded. Check your connection and retry.";
     authReady = true;
     render();
-    document.documentElement.classList.remove("auth-pending");
   }
   const accountDialog = document.getElementById("account-dialog");
   const suggestionDialog = document.getElementById("suggestion-dialog");
@@ -405,7 +425,9 @@ function updateChrome() {
   document.getElementById("sidebar-profile-name").textContent = displayName;
   document.getElementById("sidebar-profile-handle").textContent = currentProfile?.username ? `@${currentProfile.username}` : currentUser ? currentUser.email : "Curious collector";
   setAvatar(document.getElementById("sidebar-avatar"), displayName, currentProfile?.pictureUrl);
-  document.getElementById("account-button").textContent = currentUser ? "Account" : "Sign in";
+  const accountButton = document.getElementById("account-button");
+  accountButton.hidden = !firebaseConfigured;
+  accountButton.textContent = currentUser ? "Account" : "Sign in";
 }
 function render() {
   if (firebaseConfigured && !authReady) {
@@ -579,7 +601,7 @@ function renderProfile() {
   achievementPage = Math.min(achievementPage, Math.max(0, badgePageCount - 1));
   const visibleEarned = earnedBadges.slice(achievementPage * 3, achievementPage * 3 + 3);
   view.innerHTML = `
-    <div class="page-heading"><div><div class="eyebrow">A SPACE THAT'S ALL YOURS</div><h1>My profile</h1><p>A little corner to show off your growing collection.</p></div><button class="button button-outline button-small" data-action="open-account">${currentProfile ? "Edit profile" : "Sign in or create account"}</button></div>
+    <div class="page-heading"><div><div class="eyebrow">A SPACE THAT'S ALL YOURS</div><h1>My profile</h1><p>A little corner to show off your growing collection.</p></div>${firebaseConfigured ? `<button class="button button-outline button-small" data-action="open-account">${currentProfile ? "Edit profile" : "Sign in or create account"}</button>` : ""}</div>
     <section class="panel page-panel">
       <div class="profile-hero"><span class="avatar profile-avatar" id="profile-avatar">${currentProfile?.pictureUrl ? `<img src="${escapeHtml(currentProfile.pictureUrl)}" alt="">` : escapeHtml((currentProfile?.firstName || "Jamie").slice(0, 1).toUpperCase())}</span><div><h2>${escapeHtml(currentProfile?.firstName || "Jamie Parker")}</h2><p>${currentProfile?.username ? `@${escapeHtml(currentProfile.username)}` : "Curious collector"} · Studying one session at a time</p></div><div class="profile-stats"><div class="profile-stat"><strong>${ownedTotal}</strong><small>cards collected</small></div><div class="profile-stat"><strong>${state.tokens}</strong><small>tokens saved</small></div><div class="profile-stat"><strong>${filled}/8</strong><small>binder slots</small></div></div></div>
     </section>
