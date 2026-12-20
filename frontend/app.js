@@ -57,56 +57,9 @@ const COLOR_CLASS = { lilac: "color-lilac", peach: "color-peach", mint: "color-m
 const STORE_KEY = "study-club-v1";
 const ACCOUNT_STATE_PREFIX = `${STORE_KEY}-user-`;
 const PENDING_SIGNUP_PREFIX = `${STORE_KEY}-pending-signup-`;
-const freshState = () => ({
-  view: "dashboard", activeSet: "kpop", owned: {}, duplicates: [], classes: [], tasks: [], cardCatalogVersion: 2,
-  tokens: 0, tokenRemainder: 0, focusSeconds: 0, cardProgressSeconds: 0,
-  focusDurationSeconds: 1500, timerSeconds: 1500, timerRunning: false,
-  timerMode: "focus", sessionComplete: false, pendingDrops: [],
-  completedFocusSessions: 0, totalCardDrops: 0, dailyFocusSeconds: {},
-  qualifiedStudyDays: [], earnedBadgeIds: [],
-  boostedCelebrity: null, calendarMonth: new Date().getMonth(), calendarYear: new Date().getFullYear(),
-  selectedDate: dateKey(new Date()), binder: Array(8).fill(null)
-});
-function dateKey(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-function restoreState(saved) {
-  if (!saved) return freshState();
-  const catalogChanged = saved.cardCatalogVersion !== 2;
-  const restored = {
-    ...freshState(), ...saved, timerRunning: false,
-    binder: catalogChanged ? Array(8).fill(null) : Array.isArray(saved.binder) ? saved.binder.slice(0, 8) : Array(8).fill(null),
-    cardCatalogVersion: 2
-  };
-  restored.activeSet = saved.activeSet === "all" || Object.hasOwn(SETS, saved.activeSet) ? saved.activeSet : "kpop";
-  restored.duplicates = Array.isArray(saved.duplicates)
-    ? saved.duplicates.filter(copy => copy && typeof copy.id === "string" && Object.hasOwn(SETS, copy.set) && SETS[copy.set].cards.some(card => card.id === copy.cardId))
-    : [];
-  if (catalogChanged) {
-    restored.owned = {};
-  }
-  restored.focusDurationSeconds = Number.isFinite(saved.focusDurationSeconds) ? Math.max(60, Math.min(10800, saved.focusDurationSeconds)) : 1500;
-  restored.timerMode = saved.timerMode === "break" ? "break" : "focus";
-  restored.timerSeconds = Number.isFinite(saved.timerSeconds) ? Math.max(0, Math.min(restored.timerMode === "break" ? 300 : restored.focusDurationSeconds, saved.timerSeconds)) : restored.focusDurationSeconds;
-  restored.cardProgressSeconds = Number.isFinite(saved.cardProgressSeconds) ? Math.max(0, saved.cardProgressSeconds) : 0;
-  restored.sessionComplete = Boolean(saved.sessionComplete);
-  restored.pendingDrops = Array.isArray(saved.pendingDrops) ? saved.pendingDrops : [];
-  const ownedCardCount = Object.values(restored.owned || {}).reduce((total, cards) => total + (Array.isArray(cards) ? cards.length : 0), 0);
-  restored.completedFocusSessions = Math.max(Number.isFinite(saved.completedFocusSessions) ? saved.completedFocusSessions : 0, ownedCardCount ? 1 : 0);
-  restored.totalCardDrops = Math.max(Number.isFinite(saved.totalCardDrops) ? saved.totalCardDrops : 0, ownedCardCount);
-  restored.dailyFocusSeconds = saved.dailyFocusSeconds && typeof saved.dailyFocusSeconds === "object" ? saved.dailyFocusSeconds : {};
-  restored.qualifiedStudyDays = Array.isArray(saved.qualifiedStudyDays) ? saved.qualifiedStudyDays : [];
-  restored.earnedBadgeIds = Array.isArray(saved.earnedBadgeIds) ? saved.earnedBadgeIds : [];
-  if (catalogChanged) {
-    restored.pendingDrops = [];
-    restored.sessionComplete = false;
-    restored.earnedBadgeIds = restored.earnedBadgeIds.filter(id => typeof id === "string" && !id.startsWith("set-"));
-  }
-  return restored;
-}
+const freshState = () => window.CELESTUDY_STATE_CORE.freshState();
+function dateKey(date) { return window.CELESTUDY_STATE_CORE.dateKey(date); }
+function restoreState(saved) { return window.CELESTUDY_STATE_CORE.restoreState(saved, SETS); }
 function loadState(storageKey = STORE_KEY) {
   try {
     return restoreState(JSON.parse(localStorage.getItem(storageKey)));

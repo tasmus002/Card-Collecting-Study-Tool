@@ -17,17 +17,16 @@ collectible celebrity-card collection.
 - **Backend:** A minimal Node.js HTTP service in `backend/` with a `GET
   /health` endpoint. It has no database and is not currently connected to the
   frontend.
-- **Deployment:** Separate Cloud Build configurations are provided for the
-  frontend and backend Cloud Run services. The frontend is configured for
-  public access; the API is private by default. A recent frontend build created
-  its Docker image, but its push failed because the `celestudy` Artifact
-  Registry repository did not exist in the selected Google Cloud project.
+- **Deployment:** Cloud Build configurations are provided for both services.
+  GitHub Actions tests and builds the frontend on pushes and pull requests,
+  then deploys it to Cloud Run after successful tests on `main`.
 - **Not implemented yet:** An in-app suggestion review workflow and an AI
   feature inside the running app.
 
 ## Technology
 
 - Frontend: HTML, CSS, and vanilla JavaScript; no build step or npm packages
+- Tests: Node.js built-in test runner; no third-party test dependencies
 - Backend: Node.js (the Docker image uses Node 22)
 - Local containers: Docker and Docker Compose
 - Cloud deployment: Google Cloud Build, Artifact Registry, and Cloud Run
@@ -103,6 +102,103 @@ npm start
 The service listens on port 8080 by default. Check it at
 <http://localhost:8080/health>; a healthy response is `{"status":"ok"}`.
 Set the `PORT` environment variable to use a different valid port.
+
+## GitHub Actions CI/CD
+
+The workflow in `.github/workflows/ci-cd.yml` runs `npm test`, checks the
+frontend JavaScript syntax, and builds the Docker image on every push and pull
+request. A push to `main` deploys only after those checks pass. The deployment
+pushes an image tagged with the commit SHA, creates a Cloud Run revision with
+no production traffic, checks its URL, and promotes it if healthy. If the
+post-promotion check fails, the workflow restores the previous revision's
+traffic. On a first deployment there is no previous revision to restore.
+
+### Configure Google Cloud and GitHub
+
+1. Enable the required APIs and create the Artifact Registry repository if it
+   does not already exist. Choose a region and repository name; the example
+   below uses `us-central1` and `celestudy`.
+
+   ```sh
+   gcloud services enable run.googleapis.com artifactregistry.googleapis.com iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com
+   gcloud artifacts repositories create celestudy \
+     --repository-format=docker \
+     --location=us-central1
+   ```
+
+2. Create separate service accounts for deployment and for running the
+   frontend. The runtime account does not need access to other Google Cloud
+   services.
+
+   ```sh
+   PROJECT_ID="YOUR_PROJECT_ID"
+   PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+   DEPLOYER="github-actions-deployer"
+   DEPLOYER_EMAIL="${DEPLOYER}@${PROJECT_ID}.iam.gserviceaccount.com"
+   RUNTIME="celestudy-runtime"
+   RUNTIME_EMAIL="${RUNTIME}@${PROJECT_ID}.iam.gserviceaccount.com"
+   GITHUB_REPOSITORY="tasmus002/Card-Collecting-Study-Tool"
+
+   gcloud iam service-accounts create "$DEPLOYER" --project="$PROJECT_ID"
+   gcloud iam service-accounts create "$RUNTIME" --project="$PROJECT_ID"
+   gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+     --member="serviceAccount:${DEPLOYER_EMAIL}" \
+     --role="roles/run.admin"
+   gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+     --member="serviceAccount:${DEPLOYER_EMAIL}" \
+     --role="roles/artifactregistry.writer"
+   gcloud iam service-accounts add-iam-policy-binding "$RUNTIME_EMAIL" \
+     --project="$PROJECT_ID" \
+     --member="serviceAccount:${DEPLOYER_EMAIL}" \
+     --role="roles/iam.serviceAccountUser"
+   ```
+
+3. Configure Workload Identity Federation so GitHub can deploy without a
+   long-lived service-account key. The provider condition limits identity
+   exchange to this repository's `main` branch.
+
+   ```sh
+   POOL="github-actions"
+   PROVIDER="celestudy"
+
+   gcloud iam workload-identity-pools create "$POOL" \
+     --project="$PROJECT_ID" \
+     --location=global \
+     --display-name="GitHub Actions"
+   gcloud iam workload-identity-pools providers create-oidc "$PROVIDER" \
+     --project="$PROJECT_ID" \
+     --location=global \
+     --workload-identity-pool="$POOL" \
+     --display-name="Celestudy GitHub Actions" \
+     --issuer-uri="https://token.actions.githubusercontent.com" \
+     --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository" \
+     --attribute-condition="assertion.repository == '${GITHUB_REPOSITORY}' && assertion.ref == 'refs/heads/main'"
+   gcloud iam service-accounts add-iam-policy-binding "$DEPLOYER_EMAIL" \
+     --project="$PROJECT_ID" \
+     --role="roles/iam.workloadIdentityUser" \
+     --member="principalSet://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL}/attribute.repository/${GITHUB_REPOSITORY}"
+   ```
+
+4. In the repository's **Settings → Secrets and variables → Actions → Variables**,
+   add these repository variables:
+
+   | Variable | Example value |
+   | --- | --- |
+   | `GCP_PROJECT_ID` | Your Google Cloud project ID |
+   | `GCP_REGION` | `us-central1` |
+   | `GCP_ARTIFACT_REPOSITORY` | `celestudy` |
+   | `GCP_CLOUD_RUN_SERVICE` | `celestudy-frontend` |
+   | `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github-actions/providers/celestudy` |
+   | `GCP_SERVICE_ACCOUNT` | `github-actions-deployer@PROJECT_ID.iam.gserviceaccount.com` |
+   | `GCP_RUNTIME_SERVICE_ACCOUNT` | `celestudy-runtime@PROJECT_ID.iam.gserviceaccount.com` |
+
+   Replace the example project number, project ID, and service-account emails
+   with values from your project. Do not create or store a service-account JSON
+   key in GitHub.
+
+Once configured, open the repository's **Actions** tab to monitor checks and
+deployments. The deployed frontend is public; progress remains in each
+visitor's browser unless the optional Firebase features are configured.
 
 ## Deploy to Google Cloud Run
 
