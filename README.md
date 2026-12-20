@@ -113,8 +113,8 @@ account used by Cloud Run.
 ### Build and deploy
 
 ```sh
-gcloud builds submit --config=frontend/cloudbuild.yaml .
-gcloud builds submit --config=backend/cloudbuild.yaml .
+gcloud builds submit --config=frontend/cloudbuild-frontend.yaml .
+gcloud builds submit --config=backend/cloudbuild-backend.yaml .
 ```
 
 Both configs default to region `us-central1` and Artifact Registry repository
@@ -127,7 +127,7 @@ disables unauthenticated access.
 To override the defaults, pass Cloud Build substitutions, for example:
 
 ```sh
-gcloud builds submit --config=frontend/cloudbuild.yaml . \
+gcloud builds submit --config=frontend/cloudbuild-frontend.yaml . \
   --substitutions=_REGION=us-central1,_AR_REPOSITORY=celestudy
 ```
 
