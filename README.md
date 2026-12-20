@@ -144,3 +144,8 @@ deployment troubleshooting. Suggestions were reviewed in the context of the
 project before being applied. This describes AI assistance during development;
 the running Celestudy app does not currently call an AI model or provide an
 AI-powered feature.
+
+## Links
+Jira: https://tasmus002.atlassian.net/jira/software/projects/CCST/summary 
+Confluence: https://tasmus002.atlassian.net/wiki/x/FYAF 
+Google Cloud (frontend): https://celestudy-frontend-561689038170.us-central1.run.app 
