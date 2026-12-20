@@ -1,51 +1,43 @@
+function makeCards(folder, prefix, profiles) {
+  const rarities = ["Classic", "Spotlight", "Iconic"];
+  return profiles.flatMap(([slug, name, description, initials, color]) =>
+    rarities.map((rarity, index) => {
+      const id = `${prefix}_${slug}_v${index + 1}.jpg`;
+      return {
+        id, name, description, initials, color, rarity,
+        image: `assets/cards/${folder}/${id}`
+      };
+    })
+  );
+}
 const SETS = {
   hosts: {
-    name: "TV hosts", emoji: "🎙️", people: [
-      ["Oprah Winfrey", "Talk show icon", "OW", "peach", "Iconic"],
-      ["Jimmy Fallon", "The Tonight Show", "JF", "blue", "Spotlight"],
-      ["Ellen DeGeneres", "Comedian & host", "ED", "mint", "Spotlight"],
-      ["Trevor Noah", "The Daily Show", "TN", "lilac", "Iconic"],
-      ["Graham Norton", "The Graham Norton Show", "GN", "yellow", "Spotlight"],
-      ["Kelly Clarkson", "The Kelly Clarkson Show", "KC", "peach", "Classic"],
-      ["Conan O'Brien", "Late night legend", "CO", "blue", "Iconic"],
-      ["Martha Stewart", "Lifestyle host", "MS", "mint", "Classic"]
-    ]
+    name: "TV hosts", emoji: "🎙️",
+    cards: makeCards("tv-hosts", "tvhosts", [
+      ["oprahwinfrey", "Oprah Winfrey", "TV host", "OW", "peach"],
+      ["steveharvey", "Steve Harvey", "TV host", "SH", "blue"]
+    ])
   },
   actors: {
-    name: "Actors", emoji: "🎬", people: [
-      ["Zendaya", "Actor & producer", "ZE", "lilac", "Iconic"],
-      ["Pedro Pascal", "The Last of Us", "PP", "peach", "Spotlight"],
-      ["Viola Davis", "Award-winning actor", "VD", "mint", "Iconic"],
-      ["Timothée Chalamet", "Dune", "TC", "blue", "Spotlight"],
-      ["Florence Pugh", "Little Women", "FP", "yellow", "Classic"],
-      ["Keanu Reeves", "The Matrix", "KR", "peach", "Iconic"],
-      ["Ayo Edebiri", "The Bear", "AE", "lilac", "Spotlight"],
-      ["Dev Patel", "Lion", "DP", "mint", "Classic"]
-    ]
+    name: "Actors", emoji: "🎬",
+    cards: makeCards("actors", "actors", [
+      ["jenniferlawrence", "Jennifer Lawrence", "Actor", "JL", "lilac"],
+      ["joshhutcherson", "Josh Hutcherson", "Actor", "JH", "peach"]
+    ])
   },
   singers: {
-    name: "Singers", emoji: "🎵", people: [
-      ["Taylor Swift", "Singer-songwriter", "TS", "peach", "Iconic"],
-      ["Beyoncé", "Singer & performer", "BY", "yellow", "Iconic"],
-      ["Billie Eilish", "Singer-songwriter", "BE", "mint", "Spotlight"],
-      ["Harry Styles", "Singer & actor", "HS", "blue", "Spotlight"],
-      ["Adele", "Singer-songwriter", "AD", "lilac", "Classic"],
-      ["Bruno Mars", "Singer & producer", "BM", "peach", "Iconic"],
-      ["Dua Lipa", "Singer-songwriter", "DL", "mint", "Spotlight"],
-      ["Lizzo", "Singer & rapper", "LZ", "yellow", "Classic"]
-    ]
+    name: "Singers", emoji: "🎵",
+    cards: makeCards("singers", "singers", [
+      ["pinkpantheress", "PinkPantheress", "Singer", "PP", "mint"],
+      ["taylorswift", "Taylor Swift", "Singer-songwriter", "TS", "peach"]
+    ])
   },
   kpop: {
-    name: "K-pop", emoji: "💿", people: [
-      ["Jungkook", "BTS", "JK", "lilac", "Iconic"],
-      ["Jisoo", "BLACKPINK", "JS", "peach", "Spotlight"],
-      ["Felix", "Stray Kids", "FX", "blue", "Iconic"],
-      ["Wonyoung", "IVE", "WY", "mint", "Spotlight"],
-      ["S.Coups", "SEVENTEEN", "SC", "yellow", "Classic"],
-      ["Sana", "TWICE", "SA", "peach", "Iconic"],
-      ["Karina", "aespa", "KA", "lilac", "Spotlight"],
-      ["Taeyang", "BIGBANG", "TY", "blue", "Classic"]
-    ]
+    name: "K-pop", emoji: "💿",
+    cards: makeCards("kpop", "kpop", [
+      ["txtsoobin", "Soobin", "TXT", "SB", "lilac"],
+      ["txtyeonjun", "Yeonjun", "TXT", "YJ", "blue"]
+    ])
   }
 };
 const BADGES = [
@@ -58,13 +50,13 @@ const BADGES = [
   { id: "streak-50", title: "Legendary Focus", icon: "50", kind: "streak", target: 50, description: "Study for at least 25 minutes and get a card on 50 consecutive days." },
   ...Object.entries(SETS).map(([setId, set]) => ({
     id: `set-${setId}`, title: `${set.name} Fan`, icon: set.emoji, kind: "set", setId,
-    target: set.people.length, description: `Collect every card in the ${set.name} set.`
+    target: set.cards.length, description: `Collect every card in the ${set.name} set.`
   }))
 ];
 const COLOR_CLASS = { lilac: "color-lilac", peach: "color-peach", mint: "color-mint", blue: "color-blue", yellow: "color-yellow" };
 const STORE_KEY = "study-club-v1";
 const freshState = () => ({
-  view: "dashboard", activeSet: "kpop", owned: {}, classes: [], tasks: [],
+  view: "dashboard", activeSet: "kpop", owned: {}, classes: [], tasks: [], cardCatalogVersion: 2,
   tokens: 0, tokenRemainder: 0, focusSeconds: 0, cardProgressSeconds: 0,
   focusDurationSeconds: 1500, timerSeconds: 1500, timerRunning: false,
   timerMode: "focus", sessionComplete: false, pendingDrops: [],
@@ -83,7 +75,15 @@ function loadState() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY));
     if (!saved) return freshState();
-    const restored = { ...freshState(), ...saved, timerRunning: false, binder: Array.isArray(saved.binder) ? saved.binder.slice(0, 8) : Array(8).fill(null) };
+    const catalogChanged = saved.cardCatalogVersion !== 2;
+    const restored = {
+      ...freshState(), ...saved, timerRunning: false,
+      binder: catalogChanged ? Array(8).fill(null) : Array.isArray(saved.binder) ? saved.binder.slice(0, 8) : Array(8).fill(null),
+      cardCatalogVersion: 2
+    };
+    if (catalogChanged) {
+      restored.owned = {};
+    }
     restored.focusDurationSeconds = Number.isFinite(saved.focusDurationSeconds) ? Math.max(60, Math.min(10800, saved.focusDurationSeconds)) : 1500;
     restored.timerMode = saved.timerMode === "break" ? "break" : "focus";
     restored.timerSeconds = Number.isFinite(saved.timerSeconds) ? Math.max(0, Math.min(restored.timerMode === "break" ? 300 : restored.focusDurationSeconds, saved.timerSeconds)) : restored.focusDurationSeconds;
@@ -96,6 +96,11 @@ function loadState() {
     restored.dailyFocusSeconds = saved.dailyFocusSeconds && typeof saved.dailyFocusSeconds === "object" ? saved.dailyFocusSeconds : {};
     restored.qualifiedStudyDays = Array.isArray(saved.qualifiedStudyDays) ? saved.qualifiedStudyDays : [];
     restored.earnedBadgeIds = Array.isArray(saved.earnedBadgeIds) ? saved.earnedBadgeIds : [];
+    if (catalogChanged) {
+      restored.pendingDrops = [];
+      restored.sessionComplete = false;
+      restored.earnedBadgeIds = restored.earnedBadgeIds.filter(id => typeof id === "string" && !id.startsWith("set-"));
+    }
     return restored;
   } catch (error) {
     console.warn("Could not load saved study data.", error);
@@ -115,7 +120,8 @@ function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
 }
 function getOwned(setId) { return state.owned[setId] || []; }
-function getPerson(setId, index) { return SETS[setId]?.people[index] || null; }
+function getPerson(setId, index) { return SETS[setId]?.cards[index] || null; }
+function getCardById(setId, id) { return SETS[setId]?.cards.find(card => card.id === id) || null; }
 function awardBadge(badgeId) {
   if (!state.earnedBadgeIds.includes(badgeId)) state.earnedBadgeIds.push(badgeId);
 }
@@ -170,7 +176,7 @@ function syncEarnedBadges() {
   if (state.completedFocusSessions > 0) awardBadge("first-session");
   if (state.totalCardDrops > 0 || Object.values(state.owned).some(cards => cards.length > 0)) awardBadge("first-card");
   for (const [setId, set] of Object.entries(SETS)) {
-    if (getOwned(setId).length >= set.people.length) awardBadge(`set-${setId}`);
+    if (getOwned(setId).length >= set.cards.length) awardBadge(`set-${setId}`);
   }
   const longestStreak = getLongestStudyStreak();
   for (const badge of BADGES) {
@@ -205,13 +211,12 @@ function render() {
   save();
 }
 function personCard(person, index, setId, owned) {
-  const [name, description, initials, color, rarity] = person;
-  const isOwned = owned.includes(index);
+  const isOwned = owned.includes(person.id);
   return `<article class="celebrity-card ${isOwned ? "" : "locked"}">
-    <div class="card-art ${COLOR_CLASS[color]}"><span class="card-number">NO. ${String(index + 1).padStart(2, "0")}</span><span class="card-status">${isOwned ? "Collected" : "Not found"}</span><span class="card-monogram">${isOwned ? initials : "?"}</span></div>
-    <div class="card-body"><h3 class="card-name">${isOwned ? escapeHtml(name) : "Mystery card"}</h3>
-      <div class="card-detail">${isOwned ? escapeHtml(description) : "Keep studying to discover"}</div>
-      <div class="card-footer"><span class="rarity">${rarity}</span>${isOwned ? "" : `<button class="card-boost-button" data-action="boost" data-set="${setId}" data-index="${index}" title="Spend 3 tokens to boost this celebrity">✦ boost</button>`}</div>
+    <div class="card-art ${COLOR_CLASS[person.color]} ${isOwned ? "card-art-image" : ""}">${isOwned ? `<img class="card-image" src="${escapeHtml(person.image)}" alt="${escapeHtml(person.name)} card">` : `<span class="card-monogram">?</span>`}<span class="card-number">NO. ${String(index + 1).padStart(2, "0")}</span><span class="card-status">${isOwned ? "Collected" : "Not found"}</span></div>
+    <div class="card-body"><h3 class="card-name">${isOwned ? escapeHtml(person.name) : "Mystery card"}</h3>
+      <div class="card-detail">${isOwned ? escapeHtml(person.description) : "Keep studying to discover"}</div>
+      <div class="card-footer"><span class="rarity">${person.rarity}</span>${isOwned ? "" : `<button class="card-boost-button" data-action="boost" data-set="${setId}" data-index="${index}" title="Spend 3 tokens to boost this celebrity">✦ boost</button>`}</div>
     </div>
   </article>`;
 }
@@ -258,7 +263,7 @@ function renderDashboard() {
         <section class="panel set-panel">
           <div class="panel-header"><div><h2 class="panel-title">Choose your card set</h2><p class="panel-subtitle">Your next pull comes from this collection</p></div></div>
           <div class="set-grid">${setTabs(state.activeSet)}</div>
-          <div class="set-foot"><span>${SETS[state.activeSet].emoji} ${currentOwned} of ${SETS[state.activeSet].people.length} collected</span><button class="text-link" data-view-link="collection">View collection →</button></div>
+          <div class="set-foot"><span>${SETS[state.activeSet].emoji} ${currentOwned} of ${SETS[state.activeSet].cards.length} collected</span><button class="text-link" data-view-link="collection">View collection →</button></div>
         </section>
       </div>
       <div class="right-stack">
@@ -287,8 +292,8 @@ function prettyDate(date) {
 }
 function renderCollection() {
   const chosenSet = activeFilter === "all" ? state.activeSet : activeFilter;
-  const cards = activeFilter === "all" ? Object.keys(SETS).flatMap(id => SETS[id].people.map((person, index) => ({ id, person, index }))) : SETS[chosenSet].people.map((person, index) => ({ id: chosenSet, person, index }));
-  const collected = cards.filter(item => getOwned(item.id).includes(item.index)).length;
+  const cards = activeFilter === "all" ? Object.keys(SETS).flatMap(id => SETS[id].cards.map((person, index) => ({ id, person, index }))) : SETS[chosenSet].cards.map((person, index) => ({ id: chosenSet, person, index }));
+  const collected = cards.filter(item => getOwned(item.id).includes(item.person.id)).length;
   const total = cards.length;
   view.innerHTML = `
     <div class="page-heading"><div><div class="eyebrow">EVERY CARD HAS A STORY</div><h1>My collection</h1><p>Collect your favorites one focused session at a time.</p></div><div class="collection-summary"><span><strong>${collected}</strong> / ${total} cards</span><span>✦ ${state.tokens} tokens</span></div></div>
@@ -363,10 +368,9 @@ function renderProfile() {
       <div class="panel-header binder-head"><div><h2 class="panel-title">My favorite cards</h2><p>Pick up to 8 collected cards to show off in your binder.</p></div><span class="eyebrow">THE SHOWCASE</span></div>
       <div class="binder-grid">${state.binder.map((entry, slot) => {
         if (!entry) return `<div class="binder-slot"><span class="slot-plus">＋</span><span>Empty slot ${slot + 1}</span><button data-action="fill-slot" data-slot="${slot}">Add a card</button></div>`;
-        const person = getPerson(entry.set, entry.index);
+        const person = getCardById(entry.set, entry.id);
         if (!person) return `<div class="binder-slot"><span>Card unavailable</span><button data-action="remove-slot" data-slot="${slot}">Remove</button></div>`;
-        const [name, , initials, color] = person;
-        return `<div class="binder-slot filled"><div class="card-art ${COLOR_CLASS[color]}"><span class="card-monogram">${initials}</span></div><span class="binder-name">${escapeHtml(name)}</span><button data-action="remove-slot" data-slot="${slot}">Remove from binder</button></div>`;
+        return `<div class="binder-slot filled"><div class="card-art card-art-image"><img class="card-image" src="${escapeHtml(person.image)}" alt="${escapeHtml(person.name)} card"></div><span class="binder-name">${escapeHtml(person.name)}</span><button data-action="remove-slot" data-slot="${slot}">Remove from binder</button></div>`;
       }).join("")}</div>
     </section>`;
 }
@@ -401,18 +405,18 @@ function openClassDialog() {
 }
 function drawCard() {
   const setId = state.activeSet;
-  const people = SETS[setId].people;
+  const cards = SETS[setId].cards;
   const boostApplies = state.boostedCelebrity?.set === setId;
-  const weights = people.map((_, index) => boostApplies && state.boostedCelebrity.index === index ? 8 : 1);
+  const weights = cards.map((_, index) => boostApplies && state.boostedCelebrity.index === index ? 8 : 1);
   const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
   let choice = Math.random() * totalWeight;
   let index = 0;
   for (let i = 0; i < weights.length; i++) { choice -= weights[i]; if (choice < 0) { index = i; break; } }
-  const person = people[index];
-  const duplicate = getOwned(setId).includes(index);
+  const person = cards[index];
+  const duplicate = getOwned(setId).includes(person.id);
   if (!duplicate) {
-    state.owned[setId] = [...getOwned(setId), index];
-    if (state.owned[setId].length >= people.length) awardBadge(`set-${setId}`);
+    state.owned[setId] = [...getOwned(setId), person.id];
+    if (state.owned[setId].length >= cards.length) awardBadge(`set-${setId}`);
   }
   if (boostApplies) state.boostedCelebrity = null;
   return { set: setId, index, duplicate };
@@ -427,8 +431,7 @@ function renderSessionDialog() {
   const drops = state.pendingDrops.map(drop => {
     const person = getPerson(drop.set, drop.index);
     if (!person) return "";
-    const [name, description, initials, color, rarity] = person;
-    return `<article class="drop-card"><div class="card-art ${COLOR_CLASS[color]}"><span class="card-monogram">${initials}</span></div><div class="drop-card-copy"><span class="rarity">${rarity}</span><strong>${escapeHtml(name)}</strong><small>${escapeHtml(description)}${drop.duplicate ? " · Duplicate" : ""}</small></div></article>`;
+    return `<article class="drop-card"><img class="drop-card-image" src="${escapeHtml(person.image)}" alt="${escapeHtml(person.name)} card"><div class="drop-card-copy"><span class="drop-category">${escapeHtml(SETS[drop.set].name)}</span><strong>${escapeHtml(person.name)}</strong><small>${escapeHtml(person.description)}${drop.duplicate ? " · Duplicate" : ""}</small></div></article>`;
   }).join("");
   const result = state.pendingDrops.length
     ? `<div class="drop-results">${drops}</div><p class="session-next-drop">${nextMinutes} more focused minutes until your next drop.</p>`
@@ -518,17 +521,17 @@ function boostCard(setId, index) {
   if (state.tokens < 3) { showToast("You need 3 tokens to boost a card."); return; }
   const person = getPerson(setId, index);
   if (!person) return;
-  if (!window.confirm(`Spend 3 tokens to make ${person[0]} 8× more likely on your next ${SETS[setId].name} pull?`)) return;
+  if (!window.confirm(`Spend 3 tokens to make ${person.name} 8× more likely on your next ${SETS[setId].name} pull?`)) return;
   state.tokens -= 3;
   state.boostedCelebrity = { set: setId, index };
   state.activeSet = setId;
-  showToast(`${person[0]} boosted for your next pull!`);
+  showToast(`${person.name} boosted for your next pull!`);
   render();
 }
 function fillBinder(slot) {
-  const ownedCards = Object.entries(state.owned).flatMap(([setId, indices]) => indices.map(index => ({ set: setId, index })));
+  const ownedCards = Object.entries(state.owned).flatMap(([setId, ids]) => ids.map(id => ({ set: setId, id })));
   if (!ownedCards.length) { showToast("Collect a card before adding it to your binder."); return; }
-  const options = ownedCards.map((card, i) => `${i + 1}. ${getPerson(card.set, card.index)[0]} (${SETS[card.set].name})`);
+  const options = ownedCards.map((card, i) => `${i + 1}. ${getCardById(card.set, card.id).name} (${SETS[card.set].name})`);
   const selected = Number(window.prompt(`Choose a card for binder slot ${Number(slot) + 1}:\n${options.join("\n")}\n\nEnter a number:`));
   if (!Number.isInteger(selected) || selected < 1 || selected > ownedCards.length) return;
   state.binder[slot] = ownedCards[selected - 1];

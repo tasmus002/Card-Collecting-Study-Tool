@@ -35,3 +35,9 @@ The prototype includes an adjustable 1–180-minute focus timer with optional
 between sessions), celebrity card sets, token boosts, classes, a calendar and
 to-do list, profile achievements, and an 8-slot collection binder. Progress is
 saved in the browser's local storage.
+
+The current card catalog is defined in `frontend/app.js`. Each card uses its
+image filename as its ID and is grouped under its category; K-pop cards also
+include the artist's group. Card drops show the matching image, category, and
+celebrity name. The catalog is part of this static prototype rather than a
+server-backed database.
