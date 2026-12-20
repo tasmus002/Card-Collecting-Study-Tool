@@ -154,6 +154,8 @@ h1 { margin: 7px 0 6px; font-size: clamp(24px, 3vw, 31px); line-height: 1.2; let
 .card-art:after { width: 80px; height: 80px; bottom: -40px; left: -20px; }
 .card-art-image:before, .card-art-image:after { display: none; }
 .card-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.celebrity-card .card-art { height: auto; aspect-ratio: 3 / 4; }
+.celebrity-card .card-image { object-fit: contain; }
 .card-monogram { width: 82px; height: 82px; border-radius: 50%; display: grid; place-items: center; position: relative; z-index: 1; border: 3px solid #ffffff99; color: #fff; font: 700 23px Manrope, sans-serif; background: #ffffff2a; box-shadow: 0 8px 22px #4237531c; }
 .card-number { position: absolute; top: 10px; left: 11px; color: #fff; font-size: 8px; letter-spacing: .8px; opacity: .8; }
 .card-status { position: absolute; top: 9px; right: 9px; padding: 4px 6px; border-radius: 10px; background: #fff9; color: #756f7c; font-size: 8px; }
@@ -239,7 +241,8 @@ h1 { margin: 7px 0 6px; font-size: clamp(24px, 3vw, 31px); line-height: 1.2; let
 .binder-slot { min-height: 180px; border: 1px dashed #dedbe7; border-radius: 12px; background: #fbfaff; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #c1bdce; font-size: 9px; gap: 7px; text-align: center; overflow: hidden; }
 .binder-slot .slot-plus { font-size: 21px; font-weight: 300; }
 .binder-slot.filled { border-style: solid; background: white; color: #73717d; justify-content: flex-start; }
-.binder-slot.filled .card-art { width: 100%; height: 128px; }
+.binder-slot.filled .card-art { width: 100%; height: auto; aspect-ratio: 3 / 4; }
+.binder-slot.filled .card-image { object-fit: contain; }
 .binder-slot.filled .card-monogram { width: 62px; height: 62px; font-size: 18px; }
 .binder-slot.filled .binder-name { font-size: 10px; font-weight: 600; margin: 4px; }
 .binder-slot button { border: 0; background: transparent; color: #a09da8; font-size: 8px; }
