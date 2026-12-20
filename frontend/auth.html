@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f4f0">
+    <title>Sign in — Celestudy</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body class="auth-page">
+    <main class="auth-layout">
+      <section class="auth-intro">
+        <a class="brand auth-brand" href="auth.html" aria-label="Celestudy">
+          <span class="brand-mark">s<span>+</span></span>
+          <span>cele<span class="brand-light">study</span></span>
+        </a>
+        <div class="auth-intro-copy">
+          <div class="eyebrow">YOUR LITTLE STUDY SPACE</div>
+          <h1>Make room for<br>your next big thing.</h1>
+          <p>Focus a little, collect along the way, and watch your progress add up.</p>
+        </div>
+        <div class="auth-art" aria-hidden="true">
+          <span class="auth-spark auth-spark-one">✦</span>
+          <span class="auth-spark auth-spark-two">✧</span>
+          <div class="auth-card auth-card-back"><span>✦</span><small>KEEP GOING</small></div>
+          <div class="auth-card auth-card-front"><span class="auth-card-mark">s<span>+</span></span><strong>One step<br>at a time.</strong><small>CELESTUDY</small></div>
+        </div>
+        <p class="auth-footer">Made for your next little breakthrough <span>✦</span></p>
+      </section>
+
+      <section class="auth-panel-wrap">
+        <div class="auth-panel" id="auth-panel" aria-live="polite">
+          <div class="eyebrow">WELCOME TO CELESTUDY</div>
+          <h2 id="auth-title">Sign in</h2>
+          <p id="auth-description">Pick up where you left off in your study space.</p>
+          <div id="auth-message" class="auth-message" role="status" hidden></div>
+          <button id="auth-profile-retry" class="text-link" type="button" data-auth-action="retry-profile" hidden>Retry account check</button>
+          <form id="auth-form">
+            <label for="auth-email">Email address</label>
+            <input id="auth-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+            <label for="auth-password">Password</label>
+            <input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="6" required>
+            <button class="button button-primary auth-submit" type="submit">Sign in <span>→</span></button>
+          </form>
+          <div class="auth-links">
+            <button class="text-link" type="button" data-auth-action="toggle-mode">Create an account</button>
+            <button class="text-link" type="button" data-auth-action="reset-password">Forgot password?</button>
+          </div>
+          <a class="auth-return" href="index.html">Already signed in? Go to your study space →</a>
+        </div>
+      </section>
+    </main>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-storage-compat.js"></script>
+    <script src="firebase-config.js"></script>
+    <script src="auth.js"></script>
+  </body>
+</html>

@@ -150,18 +150,20 @@ if (firebaseConfigured && window.firebase) {
       firebaseSetupError = "Could not check sign-in status. Please reload and try again.";
       authLoadError = firebaseSetupError;
       authReady = true;
-      render();
-      if (document.getElementById("suggestion-dialog").open) renderSuggestionDialog();
-      if (document.getElementById("account-dialog").open) renderAccountDialog();
+      window.location.replace("auth.html");
     });
   } catch (error) {
     console.error("Could not initialize Firebase.", error);
     firebaseSetupError = "Firebase could not be initialized. Check the project configuration.";
     authReady = true;
+    window.location.replace("auth.html");
   }
 } else if (firebaseConfigured) {
   firebaseSetupError = "Firebase SDK did not load. Check your connection and reload.";
   authReady = true;
+  window.location.replace("auth.html");
+} else {
+  window.location.replace("auth.html");
 }
 function save() {
   const key = currentUser ? `${ACCOUNT_STATE_PREFIX}${currentUser.uid}` : STORE_KEY;
@@ -268,16 +270,7 @@ async function handleAuthStateChange(user) {
   authLoadError = "";
   currentUser = user;
   if (!user) {
-    currentProfile = null;
-    pendingSignupState = null;
-    pendingSignupUid = null;
-    state = loadState();
-    authReady = true;
-    render();
-    const accountDialog = document.getElementById("account-dialog");
-    const suggestionDialog = document.getElementById("suggestion-dialog");
-    if (accountDialog.open) renderAccountDialog();
-    if (suggestionDialog.open) renderSuggestionDialog();
+    window.location.replace("auth.html");
     return;
   }
   currentProfile = null;
@@ -288,23 +281,8 @@ async function handleAuthStateChange(user) {
     const profileSnapshot = await profileRef.get();
     if (currentUser?.uid !== user.uid) return;
     if (!profileSnapshot.exists) {
-      if (!signupInProgress && pendingSignupUid !== user.uid) pendingSignupState = null;
-      try {
-        const pending = localStorage.getItem(pendingSignupKey(user.uid));
-        if (pending) {
-          pendingSignupState = JSON.parse(pending);
-          pendingSignupUid = user.uid;
-        } else if (signupInProgress) {
-          pendingSignupUid = user.uid;
-        }
-      } catch (error) {
-        console.warn("Could not restore the pending sign-up progress.", error);
-      }
-      state = pendingSignupState && pendingSignupUid === user.uid
-        ? restoreState(pendingSignupState)
-        : loadState(accountStateKey(user.uid));
-      authReady = true;
-      render();
+      window.location.replace("auth.html");
+      return;
     } else {
       currentProfile = profileSnapshot.data();
       const localAccountState = loadState(accountStateKey(user.uid));
@@ -322,6 +300,7 @@ async function handleAuthStateChange(user) {
       if (currentUser?.uid !== user.uid) return;
       authReady = true;
       render();
+      document.documentElement.classList.remove("auth-pending");
     }
   } catch (error) {
     if (currentUser?.uid !== user.uid) return;
@@ -329,6 +308,7 @@ async function handleAuthStateChange(user) {
     authLoadError = "Your account data couldn't be loaded. Check your connection and retry.";
     authReady = true;
     render();
+    document.documentElement.classList.remove("auth-pending");
   }
   const accountDialog = document.getElementById("account-dialog");
   const suggestionDialog = document.getElementById("suggestion-dialog");

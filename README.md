@@ -61,13 +61,18 @@ uploaded images to JPEG, PNG, or WebP files up to 5 MB. The username is unique
 and fixed after sign-up; the first name and profile picture can be changed
 later. New accounts import the current browser's guest progress; signing in to
 an existing account loads its cloud progress instead of merging unrelated guest
-progress. Firebase setup is required for accounts and shared suggestions;
-without it, the app continues to work with browser-local progress. The Firebase
-project owner can review suggestions in the Firebase console.
+progress. Firebase setup is required to sign in and use the study space. New
+accounts import the browser's saved guest progress. The Firebase project owner
+can review suggestions in the Firebase console.
 
 ## Run locally
 
 ### Static frontend
+
+The app opens on the separate sign-in/sign-up page. Sign in or create an account
+there to continue to the study space. Firebase must be configured as described
+above; direct visits to the study space also return to the sign-in page when
+there is no signed-in account.
 
 Open `frontend/index.html` directly, or serve the folder with Python:
 
@@ -75,7 +80,8 @@ Open `frontend/index.html` directly, or serve the folder with Python:
 python -m http.server 8000 --directory frontend
 ```
 
-Then open <http://localhost:8000>.
+Then open <http://localhost:8000> (the sign-in page is at
+<http://localhost:8000/auth.html>).
 
 ### Frontend with Docker Compose
 
