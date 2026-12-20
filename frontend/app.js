@@ -55,6 +55,8 @@ const BADGES = [
 ];
 const COLOR_CLASS = { lilac: "color-lilac", peach: "color-peach", mint: "color-mint", blue: "color-blue", yellow: "color-yellow" };
 const STORE_KEY = "study-club-v1";
+const ACCOUNT_STATE_PREFIX = `${STORE_KEY}-user-`;
+const PENDING_SIGNUP_PREFIX = `${STORE_KEY}-pending-signup-`;
 const freshState = () => ({
   view: "dashboard", activeSet: "kpop", owned: {}, duplicates: [], classes: [], tasks: [], cardCatalogVersion: 2,
   tokens: 0, tokenRemainder: 0, focusSeconds: 0, cardProgressSeconds: 0,
@@ -71,84 +73,270 @@ function dateKey(date) {
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
-function loadState() {
+function restoreState(saved) {
+  if (!saved) return freshState();
+  const catalogChanged = saved.cardCatalogVersion !== 2;
+  const restored = {
+    ...freshState(), ...saved, timerRunning: false,
+    binder: catalogChanged ? Array(8).fill(null) : Array.isArray(saved.binder) ? saved.binder.slice(0, 8) : Array(8).fill(null),
+    cardCatalogVersion: 2
+  };
+  restored.activeSet = saved.activeSet === "all" || Object.hasOwn(SETS, saved.activeSet) ? saved.activeSet : "kpop";
+  restored.duplicates = Array.isArray(saved.duplicates)
+    ? saved.duplicates.filter(copy => copy && typeof copy.id === "string" && Object.hasOwn(SETS, copy.set) && SETS[copy.set].cards.some(card => card.id === copy.cardId))
+    : [];
+  if (catalogChanged) {
+    restored.owned = {};
+  }
+  restored.focusDurationSeconds = Number.isFinite(saved.focusDurationSeconds) ? Math.max(60, Math.min(10800, saved.focusDurationSeconds)) : 1500;
+  restored.timerMode = saved.timerMode === "break" ? "break" : "focus";
+  restored.timerSeconds = Number.isFinite(saved.timerSeconds) ? Math.max(0, Math.min(restored.timerMode === "break" ? 300 : restored.focusDurationSeconds, saved.timerSeconds)) : restored.focusDurationSeconds;
+  restored.cardProgressSeconds = Number.isFinite(saved.cardProgressSeconds) ? Math.max(0, saved.cardProgressSeconds) : 0;
+  restored.sessionComplete = Boolean(saved.sessionComplete);
+  restored.pendingDrops = Array.isArray(saved.pendingDrops) ? saved.pendingDrops : [];
+  const ownedCardCount = Object.values(restored.owned || {}).reduce((total, cards) => total + (Array.isArray(cards) ? cards.length : 0), 0);
+  restored.completedFocusSessions = Math.max(Number.isFinite(saved.completedFocusSessions) ? saved.completedFocusSessions : 0, ownedCardCount ? 1 : 0);
+  restored.totalCardDrops = Math.max(Number.isFinite(saved.totalCardDrops) ? saved.totalCardDrops : 0, ownedCardCount);
+  restored.dailyFocusSeconds = saved.dailyFocusSeconds && typeof saved.dailyFocusSeconds === "object" ? saved.dailyFocusSeconds : {};
+  restored.qualifiedStudyDays = Array.isArray(saved.qualifiedStudyDays) ? saved.qualifiedStudyDays : [];
+  restored.earnedBadgeIds = Array.isArray(saved.earnedBadgeIds) ? saved.earnedBadgeIds : [];
+  if (catalogChanged) {
+    restored.pendingDrops = [];
+    restored.sessionComplete = false;
+    restored.earnedBadgeIds = restored.earnedBadgeIds.filter(id => typeof id === "string" && !id.startsWith("set-"));
+  }
+  return restored;
+}
+function loadState(storageKey = STORE_KEY) {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORE_KEY));
-    if (!saved) return freshState();
-    const catalogChanged = saved.cardCatalogVersion !== 2;
-    const restored = {
-      ...freshState(), ...saved, timerRunning: false,
-      binder: catalogChanged ? Array(8).fill(null) : Array.isArray(saved.binder) ? saved.binder.slice(0, 8) : Array(8).fill(null),
-      cardCatalogVersion: 2
-    };
-    restored.activeSet = saved.activeSet === "all" || Object.hasOwn(SETS, saved.activeSet) ? saved.activeSet : "kpop";
-    restored.duplicates = Array.isArray(saved.duplicates)
-      ? saved.duplicates.filter(copy => copy && typeof copy.id === "string" && Object.hasOwn(SETS, copy.set) && SETS[copy.set].cards.some(card => card.id === copy.cardId))
-      : [];
-    if (catalogChanged) {
-      restored.owned = {};
-    }
-    restored.focusDurationSeconds = Number.isFinite(saved.focusDurationSeconds) ? Math.max(60, Math.min(10800, saved.focusDurationSeconds)) : 1500;
-    restored.timerMode = saved.timerMode === "break" ? "break" : "focus";
-    restored.timerSeconds = Number.isFinite(saved.timerSeconds) ? Math.max(0, Math.min(restored.timerMode === "break" ? 300 : restored.focusDurationSeconds, saved.timerSeconds)) : restored.focusDurationSeconds;
-    restored.cardProgressSeconds = Number.isFinite(saved.cardProgressSeconds) ? Math.max(0, saved.cardProgressSeconds) : 0;
-    restored.sessionComplete = Boolean(saved.sessionComplete);
-    restored.pendingDrops = Array.isArray(saved.pendingDrops) ? saved.pendingDrops : [];
-    const ownedCardCount = Object.values(restored.owned || {}).reduce((total, cards) => total + (Array.isArray(cards) ? cards.length : 0), 0);
-    restored.completedFocusSessions = Math.max(Number.isFinite(saved.completedFocusSessions) ? saved.completedFocusSessions : 0, ownedCardCount ? 1 : 0);
-    restored.totalCardDrops = Math.max(Number.isFinite(saved.totalCardDrops) ? saved.totalCardDrops : 0, ownedCardCount);
-    restored.dailyFocusSeconds = saved.dailyFocusSeconds && typeof saved.dailyFocusSeconds === "object" ? saved.dailyFocusSeconds : {};
-    restored.qualifiedStudyDays = Array.isArray(saved.qualifiedStudyDays) ? saved.qualifiedStudyDays : [];
-    restored.earnedBadgeIds = Array.isArray(saved.earnedBadgeIds) ? saved.earnedBadgeIds : [];
-    if (catalogChanged) {
-      restored.pendingDrops = [];
-      restored.sessionComplete = false;
-      restored.earnedBadgeIds = restored.earnedBadgeIds.filter(id => typeof id === "string" && !id.startsWith("set-"));
-    }
-    return restored;
+    return restoreState(JSON.parse(localStorage.getItem(storageKey)));
   } catch (error) {
     console.warn("Could not load saved study data.", error);
     return freshState();
   }
 }
 let state = loadState();
+const view = document.getElementById("view");
 let activeFilter = "all";
 let achievementPage = 0;
 let toastTimeout;
 let currentUser = null;
+let currentProfile = null;
 let authMode = "signin";
+let accountMode = "signin";
 let firebaseAuth = null;
 let firestore = null;
 let storage = null;
 let firebaseSetupError = "";
+let authLoadError = "";
+let authReady = true;
+let cloudSaveTimeout;
+let cloudSaveQueue = Promise.resolve();
+let pendingSignupState = null;
+let pendingSignupUid = null;
+let signupInProgress = false;
+let profileSaveInProgress = false;
 const firebaseConfig = window.CELESTUDY_FIREBASE_CONFIG;
 const firebaseConfigured = Boolean(firebaseConfig?.apiKey && firebaseConfig?.projectId && firebaseConfig?.authDomain && firebaseConfig?.storageBucket);
+authReady = !firebaseConfigured;
 if (firebaseConfigured && window.firebase) {
   try {
     const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
     firebaseAuth = app.auth();
     firestore = app.firestore();
     storage = app.storage();
-    firebaseAuth.onAuthStateChanged(user => {
-      currentUser = user;
-      const dialog = document.getElementById("suggestion-dialog");
-      if (dialog.open) renderSuggestionDialog();
-    }, error => {
+    firebaseAuth.onAuthStateChanged(handleAuthStateChange, error => {
       console.error("Could not check the Firebase sign-in state.", error);
       firebaseSetupError = "Could not check sign-in status. Please reload and try again.";
+      authLoadError = firebaseSetupError;
+      authReady = true;
+      render();
       if (document.getElementById("suggestion-dialog").open) renderSuggestionDialog();
+      if (document.getElementById("account-dialog").open) renderAccountDialog();
     });
   } catch (error) {
     console.error("Could not initialize Firebase.", error);
     firebaseSetupError = "Firebase could not be initialized. Check the project configuration.";
+    authReady = true;
   }
 } else if (firebaseConfigured) {
   firebaseSetupError = "Firebase SDK did not load. Check your connection and reload.";
+  authReady = true;
 }
-const view = document.getElementById("view");
 function save() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+  const key = currentUser ? `${ACCOUNT_STATE_PREFIX}${currentUser.uid}` : STORE_KEY;
+  try { localStorage.setItem(key, JSON.stringify(state)); }
   catch (error) { console.error("Could not save study data.", error); showToast("Your browser couldn't save this update."); }
+  scheduleCloudSave();
+}
+async function signOutAccount() {
+  if (profileSaveInProgress) { showToast("Wait for your profile changes to finish saving."); return; }
+  clearTimeout(cloudSaveTimeout);
+  try {
+    if (currentUser && currentProfile) {
+      const uid = currentUser.uid;
+      const snapshot = makeCloudProgress();
+      cloudSaveQueue = cloudSaveQueue.catch(() => {}).then(() => accountProgressReference(uid).set(snapshot));
+      await cloudSaveQueue;
+    }
+    await firebaseAuth.signOut();
+  } catch (error) {
+    console.error("Could not save progress or sign out.", error);
+    showToast("Couldn't sync your latest progress or sign out. Please try again.");
+  }
+}
+function accountStateKey(uid) { return `${ACCOUNT_STATE_PREFIX}${uid}`; }
+function pendingSignupKey(uid) { return `${PENDING_SIGNUP_PREFIX}${uid}`; }
+function accountProgressReference(uid) {
+  return firestore.collection("users").doc(uid).collection("appData").doc("progress");
+}
+function cloneState(source) {
+  return JSON.parse(JSON.stringify(source));
+}
+function makeCloudProgress() {
+  const {
+    activeSet, owned, duplicates, tokens, tokenRemainder, focusSeconds, cardProgressSeconds,
+    focusDurationSeconds, timerSeconds, timerMode, sessionComplete, pendingDrops,
+    completedFocusSessions, totalCardDrops, dailyFocusSeconds, qualifiedStudyDays,
+    earnedBadgeIds, boostedCelebrity, binder
+  } = state;
+  return {
+    schemaVersion: 1, uid: currentUser.uid, activeSet, owned, duplicates, tokens, tokenRemainder,
+    focusSeconds, cardProgressSeconds, focusDurationSeconds, timerSeconds, timerMode,
+    sessionComplete, pendingDrops, completedFocusSessions, totalCardDrops, dailyFocusSeconds,
+    qualifiedStudyDays, earnedBadgeIds, boostedCelebrity, binder,
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  };
+}
+function mergeCloudProgress(localState, remote) {
+  const restored = { ...localState, timerRunning: false };
+  if (!remote || remote.schemaVersion !== 1) return restored;
+  restored.activeSet = remote.activeSet === "all" || Object.hasOwn(SETS, remote.activeSet) ? remote.activeSet : "kpop";
+  restored.owned = {};
+  for (const [setId, set] of Object.entries(SETS)) {
+    const savedIds = remote.owned?.[setId];
+    if (Array.isArray(savedIds)) {
+      restored.owned[setId] = [...new Set(savedIds.filter(id => set.cards.some(card => card.id === id)))];
+    }
+  }
+  restored.duplicates = Array.isArray(remote.duplicates)
+    ? remote.duplicates.filter(copy => copy && typeof copy.id === "string" && Object.hasOwn(SETS, copy.set) && SETS[copy.set].cards.some(card => card.id === copy.cardId))
+    : [];
+  restored.tokens = Number.isFinite(remote.tokens) ? Math.max(0, Math.floor(remote.tokens)) : 0;
+  restored.tokenRemainder = Number.isFinite(remote.tokenRemainder) ? Math.max(0, remote.tokenRemainder % 300) : 0;
+  restored.focusSeconds = Number.isFinite(remote.focusSeconds) ? Math.max(0, remote.focusSeconds) : 0;
+  restored.cardProgressSeconds = Number.isFinite(remote.cardProgressSeconds) ? Math.max(0, remote.cardProgressSeconds) : 0;
+  restored.focusDurationSeconds = Number.isFinite(remote.focusDurationSeconds) ? Math.max(60, Math.min(10800, remote.focusDurationSeconds)) : 1500;
+  restored.timerMode = remote.timerMode === "break" ? "break" : "focus";
+  restored.timerSeconds = Number.isFinite(remote.timerSeconds) ? Math.max(0, Math.min(restored.timerMode === "break" ? 300 : restored.focusDurationSeconds, remote.timerSeconds)) : restored.focusDurationSeconds;
+  restored.sessionComplete = Boolean(remote.sessionComplete);
+  restored.pendingDrops = Array.isArray(remote.pendingDrops)
+    ? remote.pendingDrops.filter(drop => drop && Object.hasOwn(SETS, drop.set) && Number.isInteger(drop.index) && Boolean(SETS[drop.set].cards[drop.index]))
+    : [];
+  restored.completedFocusSessions = Number.isFinite(remote.completedFocusSessions) ? Math.max(0, remote.completedFocusSessions) : 0;
+  restored.totalCardDrops = Number.isFinite(remote.totalCardDrops) ? Math.max(0, remote.totalCardDrops) : 0;
+  restored.dailyFocusSeconds = remote.dailyFocusSeconds && typeof remote.dailyFocusSeconds === "object" ? remote.dailyFocusSeconds : {};
+  restored.qualifiedStudyDays = Array.isArray(remote.qualifiedStudyDays) ? remote.qualifiedStudyDays.filter(day => typeof day === "string") : [];
+  restored.earnedBadgeIds = Array.isArray(remote.earnedBadgeIds) ? [...new Set(remote.earnedBadgeIds.filter(id => BADGES.some(badge => badge.id === id)))] : [];
+  restored.boostedCelebrity = remote.boostedCelebrity && Object.hasOwn(SETS, remote.boostedCelebrity.set) && Number.isInteger(remote.boostedCelebrity.index) && SETS[remote.boostedCelebrity.set].cards[remote.boostedCelebrity.index]
+    ? remote.boostedCelebrity
+    : null;
+  restored.binder = Array.isArray(remote.binder) ? Array.from({ length: 8 }, (_, index) => {
+    const entry = remote.binder[index];
+    return entry && Object.hasOwn(SETS, entry.set) && SETS[entry.set].cards.some(card => card.id === entry.id) ? entry : null;
+  }) : Array(8).fill(null);
+  restored.cardCatalogVersion = 2;
+  return restored;
+}
+function scheduleCloudSave() {
+  if (!currentUser || !currentProfile || !authReady || !firestore) return;
+  clearTimeout(cloudSaveTimeout);
+  const uid = currentUser.uid;
+  cloudSaveTimeout = setTimeout(async () => {
+    if (!currentUser || currentUser.uid !== uid || !currentProfile || !authReady) return;
+    const snapshot = makeCloudProgress();
+    cloudSaveQueue = cloudSaveQueue.catch(() => {}).then(async () => {
+      if (currentUser?.uid === uid && currentProfile && authReady) await accountProgressReference(uid).set(snapshot);
+    }).catch(error => {
+      console.error("Could not sync account progress to Firebase.", error);
+      if (currentUser?.uid === uid) showToast("Your progress is saved here but couldn't sync to your account.");
+    });
+  }, 350);
+}
+async function handleAuthStateChange(user) {
+  clearTimeout(cloudSaveTimeout);
+  authLoadError = "";
+  currentUser = user;
+  if (!user) {
+    currentProfile = null;
+    pendingSignupState = null;
+    pendingSignupUid = null;
+    state = loadState();
+    authReady = true;
+    render();
+    const accountDialog = document.getElementById("account-dialog");
+    const suggestionDialog = document.getElementById("suggestion-dialog");
+    if (accountDialog.open) renderAccountDialog();
+    if (suggestionDialog.open) renderSuggestionDialog();
+    return;
+  }
+  currentProfile = null;
+  authReady = false;
+  render();
+  try {
+    const profileRef = firestore.collection("users").doc(user.uid);
+    const profileSnapshot = await profileRef.get();
+    if (currentUser?.uid !== user.uid) return;
+    if (!profileSnapshot.exists) {
+      if (!signupInProgress && pendingSignupUid !== user.uid) pendingSignupState = null;
+      try {
+        const pending = localStorage.getItem(pendingSignupKey(user.uid));
+        if (pending) {
+          pendingSignupState = JSON.parse(pending);
+          pendingSignupUid = user.uid;
+        } else if (signupInProgress) {
+          pendingSignupUid = user.uid;
+        }
+      } catch (error) {
+        console.warn("Could not restore the pending sign-up progress.", error);
+      }
+      state = pendingSignupState && pendingSignupUid === user.uid
+        ? restoreState(pendingSignupState)
+        : loadState(accountStateKey(user.uid));
+      authReady = true;
+      render();
+    } else {
+      currentProfile = profileSnapshot.data();
+      const localAccountState = loadState(accountStateKey(user.uid));
+      const progressSnapshot = await accountProgressReference(user.uid).get();
+      if (currentUser?.uid !== user.uid) return;
+      state = progressSnapshot.exists ? mergeCloudProgress(localAccountState, progressSnapshot.data()) : localAccountState;
+      if (currentProfile.picturePath) {
+        try {
+          currentProfile.pictureUrl = await storage.ref(currentProfile.picturePath).getDownloadURL();
+        } catch (error) {
+          console.warn("Could not load the account profile picture.", error);
+          currentProfile.pictureUrl = "";
+        }
+      }
+      if (currentUser?.uid !== user.uid) return;
+      authReady = true;
+      render();
+    }
+  } catch (error) {
+    if (currentUser?.uid !== user.uid) return;
+    console.error("Could not load the account profile and progress.", error);
+    authLoadError = "Your account data couldn't be loaded. Check your connection and retry.";
+    authReady = true;
+    render();
+  }
+  const accountDialog = document.getElementById("account-dialog");
+  const suggestionDialog = document.getElementById("suggestion-dialog");
+  if (accountDialog.open) {
+    if (currentProfile) accountDialog.close();
+    else renderAccountDialog();
+  }
+  if (suggestionDialog.open) renderSuggestionDialog();
 }
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
@@ -233,8 +421,28 @@ function updateChrome() {
   document.getElementById("page-crumb").textContent = labels[state.view] || "Home";
   document.querySelectorAll(".nav-link").forEach(button => button.classList.toggle("active", button.dataset.viewLink === state.view));
   document.title = `${labels[state.view] || "Home"} — Celestudy`;
+  const displayName = currentProfile?.firstName || "Jamie Parker";
+  document.getElementById("sidebar-profile-name").textContent = displayName;
+  document.getElementById("sidebar-profile-handle").textContent = currentProfile?.username ? `@${currentProfile.username}` : currentUser ? currentUser.email : "Curious collector";
+  setAvatar(document.getElementById("sidebar-avatar"), displayName, currentProfile?.pictureUrl);
+  document.getElementById("account-button").textContent = currentUser ? "Account" : "Sign in";
 }
 function render() {
+  if (firebaseConfigured && !authReady) {
+    view.innerHTML = `<div class="account-state-message"><strong>Loading your account</strong><p>Checking your saved profile and collection…</p></div>`;
+    document.getElementById("token-count").textContent = "…";
+    return;
+  }
+  if (currentUser && authLoadError) {
+    view.innerHTML = `<div class="account-state-message"><strong>Couldn't load your account</strong><p>${escapeHtml(authLoadError)}</p><button class="button button-primary button-small" data-action="retry-account-load">Retry</button></div>`;
+    document.getElementById("token-count").textContent = "—";
+    return;
+  }
+  if (currentUser && !currentProfile) {
+    view.innerHTML = `<div class="account-state-message"><strong>Finish setting up your account</strong><p>Add your name and username to open your saved study space.</p><button class="button button-primary button-small" data-action="open-account">Continue setup</button></div>`;
+    document.getElementById("token-count").textContent = "—";
+    return;
+  }
   syncEarnedBadges();
   updateChrome();
   if (state.view === "collection") renderCollection();
@@ -281,7 +489,7 @@ function renderDashboard() {
       : state.timerRunning ? `<button class="button button-primary" data-action="pause-timer">Pause session</button><button class="button button-outline" data-action="reset-timer">Reset</button>`
         : `<button class="button button-primary" data-action="start-timer">${state.timerSeconds < state.focusDurationSeconds ? "Resume session" : "Start focusing"} <span>→</span></button><button class="button button-outline" data-action="reset-timer">Reset</button>`;
   view.innerHTML = `
-    <div class="page-heading"><div><div class="eyebrow">YOUR LITTLE CORNER OF THE INTERNET</div><h1>Good ${greeting()}, Jamie <span class="banner-spark">✦</span></h1><p>A little focus today goes a long way. Ready when you are.</p></div></div>
+    <div class="page-heading"><div><div class="eyebrow">YOUR LITTLE CORNER OF THE INTERNET</div><h1>Good ${greeting()}, ${escapeHtml(currentProfile?.firstName || "Jamie")} <span class="banner-spark">✦</span></h1><p>A little focus today goes a long way. Ready when you are.</p></div></div>
     <div class="dashboard-grid">
       <div class="left-stack">
         <section class="welcome-banner"><div class="eyebrow">YOUR NEXT REWARD IS WAITING</div><h2>Focus a little. Collect a lot.</h2><p>Every 25 focused minutes gets you closer to a surprise card drop.</p></section>
@@ -391,9 +599,9 @@ function renderProfile() {
   achievementPage = Math.min(achievementPage, Math.max(0, badgePageCount - 1));
   const visibleEarned = earnedBadges.slice(achievementPage * 3, achievementPage * 3 + 3);
   view.innerHTML = `
-    <div class="page-heading"><div><div class="eyebrow">A SPACE THAT'S ALL YOURS</div><h1>My profile</h1><p>A little corner to show off your growing collection.</p></div></div>
+    <div class="page-heading"><div><div class="eyebrow">A SPACE THAT'S ALL YOURS</div><h1>My profile</h1><p>A little corner to show off your growing collection.</p></div><button class="button button-outline button-small" data-action="open-account">${currentProfile ? "Edit profile" : "Sign in or create account"}</button></div>
     <section class="panel page-panel">
-      <div class="profile-hero"><span class="avatar">J</span><div><h2>Jamie Parker</h2><p>Curious collector · Studying one session at a time</p></div><div class="profile-stats"><div class="profile-stat"><strong>${ownedTotal}</strong><small>cards collected</small></div><div class="profile-stat"><strong>${state.tokens}</strong><small>tokens saved</small></div><div class="profile-stat"><strong>${filled}/8</strong><small>binder slots</small></div></div></div>
+      <div class="profile-hero"><span class="avatar profile-avatar" id="profile-avatar">${currentProfile?.pictureUrl ? `<img src="${escapeHtml(currentProfile.pictureUrl)}" alt="">` : escapeHtml((currentProfile?.firstName || "Jamie").slice(0, 1).toUpperCase())}</span><div><h2>${escapeHtml(currentProfile?.firstName || "Jamie Parker")}</h2><p>${currentProfile?.username ? `@${escapeHtml(currentProfile.username)}` : "Curious collector"} · Studying one session at a time</p></div><div class="profile-stats"><div class="profile-stat"><strong>${ownedTotal}</strong><small>cards collected</small></div><div class="profile-stat"><strong>${state.tokens}</strong><small>tokens saved</small></div><div class="profile-stat"><strong>${filled}/8</strong><small>binder slots</small></div></div></div>
     </section>
     <section class="panel achievements-panel">
       <div class="panel-header achievement-header"><div><h2 class="panel-title">Achievements</h2><p class="panel-subtitle">${earnedBadges.length} of ${BADGES.length} badges earned</p></div><div class="badge-carousel-controls"><span>${earnedBadges.length ? `${achievementPage + 1} / ${badgePageCount}` : "No badges yet"}</span><button data-action="badges-prev" aria-label="Previous earned badges" ${achievementPage === 0 ? "disabled" : ""}>‹</button><button data-action="badges-next" aria-label="Next earned badges" ${achievementPage >= badgePageCount - 1 ? "disabled" : ""}>›</button></div></div>
@@ -609,6 +817,14 @@ function renderSuggestionDialog() {
     dialog.innerHTML = `${closeButton}<div class="eyebrow">HELP GROW THE COLLECTION</div><h2 id="suggestion-dialog-title">Firebase setup needed</h2><p>${escapeHtml(firebaseSetupError || "Configure Firebase in frontend/firebase-config.js and deploy the security rules to enable shared suggestions.")}</p>`;
     return;
   }
+  if (currentUser && !authReady) {
+    dialog.innerHTML = `${closeButton}<div class="eyebrow">SHARED CARD SUGGESTIONS</div><h2 id="suggestion-dialog-title">Loading account</h2><p>Checking your account details…</p>`;
+    return;
+  }
+  if (currentUser && !currentProfile) {
+    dialog.innerHTML = `${closeButton}<div class="eyebrow">FINISH ACCOUNT SETUP</div><h2 id="suggestion-dialog-title">Complete your profile first</h2><p>Add your name and username to continue.</p><button class="button button-primary button-small" data-action="open-account">Complete profile</button>`;
+    return;
+  }
   if (!currentUser) {
     const signingIn = authMode === "signin";
     dialog.innerHTML = `${closeButton}<div class="eyebrow">SHARED CARD SUGGESTIONS</div><h2 id="suggestion-dialog-title">${signingIn ? "Sign in to suggest a card" : "Create your account"}</h2><p>Use a verified email address to submit a card idea to the shared collection.</p>
@@ -635,6 +851,209 @@ function renderSuggestionDialog() {
       <button class="button button-primary dialog-submit" type="submit">Submit suggestion <span>→</span></button>
     </form>`;
   updateSuggestionGroupField();
+}
+function setAvatar(element, name, pictureUrl) {
+  if (!element) return;
+  element.innerHTML = pictureUrl
+    ? `<img src="${escapeHtml(pictureUrl)}" alt="">`
+    : escapeHtml((String(name || "G").trim()[0] || "G").toUpperCase());
+}
+function openAccountDialog() {
+  renderAccountDialog();
+  const dialog = document.getElementById("account-dialog");
+  if (!dialog.open) dialog.showModal();
+}
+function renderAccountDialog() {
+  const dialog = document.getElementById("account-dialog");
+  if (!dialog) return;
+  const closeButton = `<button type="button" class="dialog-close" data-action="close-account" aria-label="Close">×</button>`;
+  if (!firebaseConfigured || !firebaseAuth || !firestore || !storage) {
+    dialog.innerHTML = `${closeButton}<div class="eyebrow">YOUR ACCOUNT</div><h2 id="account-dialog-title">Firebase setup needed</h2><p>${escapeHtml(firebaseSetupError || "Configure Firebase in frontend/firebase-config.js to create an account and sync your collection.")}</p>`;
+    return;
+  }
+  if (!authReady) {
+    dialog.innerHTML = `${closeButton}<div class="eyebrow">YOUR ACCOUNT</div><h2 id="account-dialog-title">Loading account</h2><p>Checking your saved profile and collection…</p>`;
+    return;
+  }
+  if (authLoadError) {
+    dialog.innerHTML = `${closeButton}<div class="eyebrow">YOUR ACCOUNT</div><h2 id="account-dialog-title">Account data unavailable</h2><p>${escapeHtml(authLoadError)}</p><div class="auth-dialog-links"><button class="button button-primary button-small" data-action="retry-account-load">Retry</button>${currentUser ? `<button class="text-link" data-action="sign-out">Sign out</button>` : ""}</div>`;
+    return;
+  }
+  if (!currentUser) {
+    const signingIn = accountMode === "signin";
+    dialog.innerHTML = `${closeButton}<div class="eyebrow">YOUR ACCOUNT</div><h2 id="account-dialog-title">${signingIn ? "Sign in" : "Create your account"}</h2><p>${signingIn ? "Sign in to load your saved collection and badges." : "First, create your account with an email and password."}</p>
+      <form id="account-auth-form" data-auth-mode="${signingIn ? "signin" : "signup"}">
+        <label for="account-email">Email address</label><input id="account-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+        <label for="account-password">Password</label><input id="account-password" name="password" type="password" autocomplete="${signingIn ? "current-password" : "new-password"}" minlength="6" required>
+        <button class="button button-primary dialog-submit" type="submit">${signingIn ? "Sign in" : "Continue"} <span>→</span></button>
+      </form>
+      <div class="auth-dialog-links"><button class="text-link" type="button" data-action="toggle-account-mode">${signingIn ? "Create an account" : "Already have an account? Sign in"}</button>${signingIn ? `<button class="text-link" type="button" data-action="reset-account-password">Forgot password?</button>` : ""}</div>`;
+    return;
+  }
+  if (!currentProfile) {
+    dialog.innerHTML = `${closeButton}<div class="eyebrow">ONE LAST STEP</div><h2 id="account-dialog-title">Set up your profile</h2><p>Your collection will be saved to ${escapeHtml(currentUser.email)}. A profile picture is optional.</p>
+      <form id="profile-form" data-profile-mode="setup">
+        <label for="profile-first-name">First name</label><input id="profile-first-name" name="firstName" maxlength="40" autocomplete="given-name" required>
+        <label for="profile-username">Username</label><input id="profile-username" name="username" maxlength="20" minlength="3" pattern="[A-Za-z0-9_]{3,20}" autocomplete="username" required>
+        <small class="suggestion-help">3–20 letters, numbers, or underscores. Usernames are unique and can't be changed later.</small>
+        <label for="profile-picture">Profile picture (optional)</label><input id="profile-picture" name="picture" type="file" accept="image/jpeg,image/png,image/webp">
+        <small class="suggestion-help">JPEG, PNG, or WebP · max 5 MB</small>
+        <button class="button button-primary dialog-submit" type="submit">Save profile <span>→</span></button>
+      </form>
+      <div class="auth-dialog-links"><button class="text-link" type="button" data-action="sign-out">Sign out</button></div>`;
+    return;
+  }
+  dialog.innerHTML = `${closeButton}<div class="eyebrow">YOUR ACCOUNT</div><h2 id="account-dialog-title">Edit your profile</h2><p>Your progress is saved to your account when you make changes.</p>
+    <form id="profile-form" data-profile-mode="edit">
+      <label for="profile-first-name">First name</label><input id="profile-first-name" name="firstName" maxlength="40" autocomplete="given-name" value="${escapeHtml(currentProfile.firstName)}" required>
+      <label for="profile-username">Username</label><input id="profile-username" value="${escapeHtml(currentProfile.username)}" readonly>
+      <label for="profile-picture">Profile picture</label><input id="profile-picture" name="picture" type="file" accept="image/jpeg,image/png,image/webp">
+      <small class="suggestion-help">JPEG, PNG, or WebP · max 5 MB</small>
+      ${currentProfile.picturePath ? `<label class="remove-picture-option"><input name="removePicture" type="checkbox" value="yes"> Remove current profile picture</label>` : ""}
+      <button class="button button-primary dialog-submit" type="submit">Save changes <span>→</span></button>
+    </form>
+    <div class="auth-dialog-links"><button class="text-link" type="button" data-action="sign-out">Sign out</button></div>`;
+}
+function authErrorMessage(error) {
+  const messages = {
+    "auth/email-already-in-use": "An account already uses that email. Try signing in.",
+    "auth/invalid-email": "Enter a valid email address.",
+    "auth/invalid-credential": "The email or password is incorrect.",
+    "auth/weak-password": "Choose a password with at least 6 characters.",
+    "auth/too-many-requests": "Too many attempts. Wait a bit and try again."
+  };
+  return messages[error.code] || "Could not complete the account action. Check your details and try again.";
+}
+async function createEmailAccount(email, password) {
+  pendingSignupState = cloneState(state);
+  pendingSignupUid = null;
+  signupInProgress = true;
+  let credential;
+  try {
+    credential = await firebaseAuth.createUserWithEmailAndPassword(email, password);
+  } catch (error) {
+    signupInProgress = false;
+    pendingSignupState = null;
+    pendingSignupUid = null;
+    throw error;
+  }
+  signupInProgress = false;
+  pendingSignupUid = credential.user.uid;
+  try {
+    localStorage.setItem(pendingSignupKey(credential.user.uid), JSON.stringify(pendingSignupState));
+  } catch (error) {
+    console.error("Could not temporarily save the new account's guest progress.", error);
+  }
+  try {
+    await credential.user.sendEmailVerification();
+    showToast("Account created. You can verify your email to submit card suggestions.");
+  } catch (error) {
+    console.error("Could not send the account verification email.", error);
+    showToast("Account created, but the verification email could not be sent.");
+  }
+}
+async function saveProfile(form) {
+  if (!currentUser) return;
+  const user = currentUser;
+  const data = new FormData(form);
+  const firstName = String(data.get("firstName") || "").trim();
+  const isSetup = form.dataset.profileMode === "setup";
+  const username = isSetup ? String(data.get("username") || "").trim().toLowerCase() : currentProfile.username;
+  const usernameLower = username;
+  const picture = data.get("picture");
+  const hasPicture = picture instanceof File && picture.size > 0;
+  if (!firstName || firstName.length > 40) { showToast("Enter a first name up to 40 characters."); return; }
+  if (isSetup && !/^[A-Za-z0-9_]{3,20}$/.test(username)) { showToast("Use a username with 3–20 letters, numbers, or underscores."); return; }
+  if (hasPicture && (!["image/jpeg", "image/png", "image/webp"].includes(picture.type) || picture.size > 5 * 1024 * 1024)) {
+    showToast("Choose a JPEG, PNG, or WebP profile picture smaller than 5 MB.");
+    return;
+  }
+  const submitButton = form.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  profileSaveInProgress = true;
+  let uploadedPath = "";
+  const previousPicturePath = currentProfile?.picturePath || "";
+  const removePicture = !isSetup && data.get("removePicture") === "yes";
+  let picturePath = removePicture ? "" : previousPicturePath;
+  try {
+    if (hasPicture) {
+      const extension = picture.type === "image/png" ? "png" : picture.type === "image/webp" ? "webp" : "jpg";
+      uploadedPath = `profiles/${user.uid}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extension}`;
+      await storage.ref(uploadedPath).put(picture, { contentType: picture.type });
+      picturePath = uploadedPath;
+    }
+    if (currentUser?.uid !== user.uid) throw new Error("The account changed before the profile could be saved.");
+    const pictureUrl = picturePath
+      ? picturePath === previousPicturePath ? currentProfile.pictureUrl : await storage.ref(picturePath).getDownloadURL()
+      : "";
+    const profileRef = firestore.collection("users").doc(user.uid);
+    if (isSetup) {
+      const usernameRef = firestore.collection("usernames").doc(usernameLower);
+      await firestore.runTransaction(async transaction => {
+        const usernameSnapshot = await transaction.get(usernameRef);
+        if (usernameSnapshot.exists) {
+          const error = new Error("Username already taken.");
+          error.code = "profile/username-taken";
+          throw error;
+        }
+        transaction.set(usernameRef, { uid: user.uid, usernameLower });
+        transaction.set(profileRef, {
+          uid: user.uid,
+          firstName,
+          username,
+          usernameLower,
+          picturePath,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+      });
+    } else {
+      await profileRef.update({
+        firstName,
+        picturePath,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    }
+    const importedState = isSetup && pendingSignupState ? restoreState(pendingSignupState) : null;
+    currentProfile = {
+      ...(currentProfile || {}),
+      uid: user.uid,
+      firstName,
+      username,
+      usernameLower,
+      picturePath,
+      pictureUrl
+    };
+    if (isSetup) {
+      state = importedState || loadState(accountStateKey(user.uid));
+      try { localStorage.removeItem(pendingSignupKey(user.uid)); }
+      catch (error) { console.warn("Could not clear the pending sign-up progress.", error); }
+      pendingSignupState = null;
+      pendingSignupUid = null;
+    }
+    authLoadError = "";
+    authReady = true;
+    render();
+    document.getElementById("account-dialog").close();
+    showToast("Profile saved. Your account collection is ready.");
+    if (previousPicturePath && previousPicturePath !== picturePath) {
+      try { await storage.ref(previousPicturePath).delete(); }
+      catch (error) {
+        console.error("Could not remove the previous profile picture.", error);
+        showToast("Profile saved, but the old picture couldn't be removed.");
+      }
+    }
+  } catch (error) {
+    console.error("Could not save the account profile.", error);
+    if (uploadedPath) {
+      try { await storage.ref(uploadedPath).delete(); }
+      catch (cleanupError) { console.error("Could not remove the failed profile picture upload.", cleanupError); }
+    }
+    showToast(error.code === "profile/username-taken" ? "That username is already taken." : "Could not save your profile. Please try again.");
+  } finally {
+    profileSaveInProgress = false;
+    if (submitButton.isConnected) submitButton.disabled = false;
+  }
 }
 function updateSuggestionGroupField() {
   const setSelect = document.getElementById("suggestion-set");
@@ -761,6 +1180,18 @@ document.addEventListener("click", event => {
   else if (action === "badges-next") { achievementPage++; renderProfile(); }
   else if (action === "toggle-menu") document.querySelector(".sidebar").classList.toggle("open");
   else if (action === "boost") boostCard(set, Number(index));
+  else if (action === "open-account") openAccountDialog();
+  else if (action === "close-account") document.getElementById("account-dialog").close();
+  else if (action === "toggle-account-mode") { accountMode = accountMode === "signin" ? "signup" : "signin"; renderAccountDialog(); }
+  else if (action === "retry-account-load") {
+    if (currentUser) handleAuthStateChange(currentUser);
+    else { authLoadError = ""; render(); }
+  }
+  else if (action === "reset-account-password") {
+    const email = document.getElementById("account-email").value.trim();
+    if (!email) { showToast("Enter your email address first."); return; }
+    firebaseAuth.sendPasswordResetEmail(email).then(() => showToast("Password reset email sent.")).catch(error => { console.error("Could not send password reset email.", error); showToast("Could not send a reset email. Check the email and try again."); });
+  }
   else if (action === "suggest-card") openSuggestionDialog();
   else if (action === "close-suggestion") document.getElementById("suggestion-dialog").close();
   else if (action === "toggle-auth-mode") { authMode = authMode === "signin" ? "signup" : "signin"; renderSuggestionDialog(); }
@@ -770,7 +1201,7 @@ document.addEventListener("click", event => {
   else if (action === "refresh-user") {
     currentUser.reload().then(() => currentUser.getIdToken(true)).then(() => { currentUser = firebaseAuth.currentUser; renderSuggestionDialog(); }).catch(error => { console.error("Could not refresh the account status.", error); showToast("Could not check verification status. Please try again."); });
   }
-  else if (action === "sign-out") firebaseAuth.signOut().catch(error => { console.error("Could not sign out.", error); showToast("Could not sign out. Please try again."); });
+  else if (action === "sign-out") signOutAccount();
   else if (action === "reset-password") {
     const email = document.getElementById("auth-email").value.trim();
     if (!email) { showToast("Enter your email address first."); return; }
@@ -799,29 +1230,38 @@ document.addEventListener("change", event => {
 });
 document.addEventListener("submit", async event => {
   const form = event.target;
-  if (form.matches("#auth-form")) {
+  if (form.matches("#account-auth-form")) {
     event.preventDefault();
     const data = new FormData(form);
     const email = String(data.get("email") || "").trim();
     const password = String(data.get("password") || "");
     try {
-      if (form.dataset.authMode === "signup") {
-        const credential = await firebaseAuth.createUserWithEmailAndPassword(email, password);
-        try {
-          await credential.user.sendEmailVerification();
-        } catch (error) {
-          console.error("Could not send the account verification email.", error);
-          showToast("Account created, but the verification email could not be sent. Try resending it.");
-          return;
-        }
-        showToast("Account created. Verify your email to submit suggestions.");
-      } else {
+      if (form.dataset.authMode === "signup") await createEmailAccount(email, password);
+      else {
+        await firebaseAuth.signInWithEmailAndPassword(email, password);
+        showToast("Signed in. Loading your saved collection…");
+      }
+    } catch (error) {
+      console.error("Could not complete the account sign-in action.", error);
+      showToast(authErrorMessage(error));
+    }
+  } else if (form.matches("#profile-form")) {
+    event.preventDefault();
+    await saveProfile(form);
+  } else if (form.matches("#auth-form")) {
+    event.preventDefault();
+    const data = new FormData(form);
+    const email = String(data.get("email") || "").trim();
+    const password = String(data.get("password") || "");
+    try {
+      if (form.dataset.authMode === "signup") await createEmailAccount(email, password);
+      else {
         await firebaseAuth.signInWithEmailAndPassword(email, password);
         showToast("Signed in successfully.");
       }
     } catch (error) {
       console.error("Could not complete the email sign-in action.", error);
-      showToast(error.code === "auth/weak-password" ? "Choose a password with at least 6 characters." : "Could not sign in or create the account. Check your details and try again.");
+      showToast(authErrorMessage(error));
     }
   } else if (form.matches("#suggestion-form")) {
     event.preventDefault();

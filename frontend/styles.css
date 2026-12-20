@@ -40,7 +40,8 @@ button { cursor: pointer; }
 .streak-card strong { display: block; font-size: 11px; margin: 1px 0 3px; }
 .streak-card p { color: #9997a1; font-size: 10px; margin: 0; }
 .profile-mini { display: flex; align-items: center; gap: 9px; width: 100%; margin-top: 15px; border: 0; border-top: 1px solid var(--line); background: transparent; padding: 15px 3px 0; text-align: left; color: var(--ink); }
-.avatar { width: 33px; height: 33px; border-radius: 50%; display: grid; place-items: center; color: white; font-weight: 700; background: linear-gradient(145deg, #edb887, #c8797d); }
+.avatar { width: 33px; height: 33px; border-radius: 50%; display: grid; place-items: center; overflow: hidden; color: white; font-weight: 700; background: linear-gradient(145deg, #edb887, #c8797d); }
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
 .profile-mini-name { display: grid; gap: 3px; }
 .profile-mini-name strong { font-size: 11px; }
 .profile-mini-name small { color: #aaa8b0; font-size: 10px; }
@@ -263,7 +264,15 @@ h1 { margin: 7px 0 6px; font-size: clamp(24px, 3vw, 31px); line-height: 1.2; let
 .dialog-submit { width: 100%; margin-top: 20px; display: flex; justify-content: space-between; }
 .dialog-close { float: right; border: 0; background: transparent; color: #9996a3; font-size: 22px; line-height: 1; margin: -7px -4px 0 0; }
 .suggestion-dialog { width: min(460px, calc(100% - 32px)); max-height: min(760px, calc(100% - 32px)); overflow-y: auto; }
+.account-dialog { width: min(460px, calc(100% - 32px)); max-height: min(760px, calc(100% - 32px)); overflow-y: auto; }
 .suggestion-dialog [hidden] { display: none; }
+.account-dialog .suggestion-help { line-height: 1.45; }
+.account-dialog input[readonly] { background: #faf9fc; color: #898791; }
+.remove-picture-option { display: flex !important; align-items: center; gap: 7px; }
+.remove-picture-option input { width: auto !important; margin: 0; }
+.account-state-message { display: grid; justify-items: start; gap: 8px; max-width: 470px; margin: 60px auto; padding: 26px; border: 1px solid #efedf0; border-radius: 14px; background: #fff; box-shadow: var(--shadow); }
+.account-state-message strong { font: 700 16px Manrope, sans-serif; }
+.account-state-message p { margin: 0 0 6px; color: #96949e; font-size: 11px; line-height: 1.5; }
 .suggestion-help { display: block; margin-top: 6px; color: #a4a2ac; font-size: 9px; }
 .suggestion-user, .auth-dialog-links { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: #8d8a96; font-size: 10px; }
 .auth-dialog-links { margin-top: 13px; }

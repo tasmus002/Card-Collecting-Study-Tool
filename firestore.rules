@@ -1,13 +1,102 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function verifiedUser() {
-      return request.auth != null && request.auth.token.email_verified == true;
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function owns(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function validPicturePath(uid, path) {
+      return path == ''
+        || (path is string && path.matches('profiles/' + uid + '/[A-Za-z0-9._-]+\\.(jpg|png|webp)'));
+    }
+
+    match /usernames/{usernameLower} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'usernameLower'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.usernameLower == usernameLower
+        && usernameLower.matches('[a-z0-9_]{3,20}')
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.usernameLower == usernameLower;
+      allow update, delete: if false;
+    }
+
+    match /users/{uid} {
+      allow get: if owns(uid);
+      allow list: if false;
+      allow create: if owns(uid)
+        && request.resource.data.keys().hasAll(['uid', 'firstName', 'username', 'usernameLower', 'picturePath', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['uid', 'firstName', 'username', 'usernameLower', 'picturePath', 'createdAt', 'updatedAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.firstName is string
+        && request.resource.data.firstName.size() >= 1
+        && request.resource.data.firstName.size() <= 40
+        && request.resource.data.username is string
+        && request.resource.data.username.matches('[A-Za-z0-9_]{3,20}')
+        && request.resource.data.username == request.resource.data.usernameLower
+        && request.resource.data.usernameLower is string
+        && request.resource.data.usernameLower.matches('[a-z0-9_]{3,20}')
+        && validPicturePath(uid, request.resource.data.picturePath)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.usernameLower)).data.uid == uid;
+      allow update: if owns(uid)
+        && request.resource.data.keys().hasAll(['uid', 'firstName', 'username', 'usernameLower', 'picturePath', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['uid', 'firstName', 'username', 'usernameLower', 'picturePath', 'createdAt', 'updatedAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.firstName is string
+        && request.resource.data.firstName.size() >= 1
+        && request.resource.data.firstName.size() <= 40
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.usernameLower == resource.data.usernameLower
+        && request.resource.data.createdAt == resource.data.createdAt
+        && validPicturePath(uid, request.resource.data.picturePath)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+
+      match /appData/{documentId} {
+        allow read: if owns(uid) && documentId == 'progress';
+        allow create, update: if owns(uid)
+          && documentId == 'progress'
+          && request.resource.data.keys().hasAll([
+            'schemaVersion', 'uid', 'activeSet', 'owned', 'duplicates', 'tokens', 'tokenRemainder',
+            'focusSeconds', 'cardProgressSeconds', 'focusDurationSeconds', 'timerSeconds', 'timerMode',
+            'sessionComplete', 'pendingDrops', 'completedFocusSessions', 'totalCardDrops',
+            'dailyFocusSeconds', 'qualifiedStudyDays', 'earnedBadgeIds', 'boostedCelebrity', 'binder', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'schemaVersion', 'uid', 'activeSet', 'owned', 'duplicates', 'tokens', 'tokenRemainder',
+            'focusSeconds', 'cardProgressSeconds', 'focusDurationSeconds', 'timerSeconds', 'timerMode',
+            'sessionComplete', 'pendingDrops', 'completedFocusSessions', 'totalCardDrops',
+            'dailyFocusSeconds', 'qualifiedStudyDays', 'earnedBadgeIds', 'boostedCelebrity', 'binder', 'updatedAt'
+          ])
+          && request.resource.data.schemaVersion == 1
+          && request.resource.data.uid == uid
+          && request.resource.data.activeSet in ['all', 'hosts', 'actors', 'singers', 'kpop']
+          && request.resource.data.owned is map
+          && request.resource.data.duplicates is list
+          && request.resource.data.tokens is int
+          && request.resource.data.tokens >= 0
+          && request.resource.data.timerMode in ['focus', 'break']
+          && request.resource.data.dailyFocusSeconds is map
+          && request.resource.data.qualifiedStudyDays is list
+          && request.resource.data.earnedBadgeIds is list
+          && request.resource.data.pendingDrops is list
+          && request.resource.data.binder is list
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
     }
 
     match /suggestions/{suggestionId} {
-      allow read: if verifiedUser() && resource.data.uid == request.auth.uid;
-      allow create: if verifiedUser()
+      allow read: if signedIn() && request.auth.token.email_verified == true && resource.data.uid == request.auth.uid;
+      allow create: if signedIn()
+        && request.auth.token.email_verified == true
         && request.resource.data.keys().hasAll(['uid', 'setId', 'name', 'group', 'imagePath', 'createdAt'])
         && request.resource.data.keys().hasOnly(['uid', 'setId', 'name', 'group', 'imagePath', 'createdAt'])
         && request.resource.data.uid == request.auth.uid

@@ -12,8 +12,9 @@ collectible celebrity-card collection.
   duplicate cards that can be kept or exchanged for 10 tokens, token boosts,
   classes, a calendar and task list, achievements, and an eight-slot binder.
 - **Saved data:** The frontend stores progress in the browser's local storage.
-  Card suggestions are shared through Firebase Authentication, Cloud Firestore,
-  and Cloud Storage after Firebase is configured.
+  Email/password accounts sync card collections, duplicates, tokens, badges,
+  and focus progress through Firebase. Profile details and optional pictures
+  are stored in Firestore and Cloud Storage.
 - **Backend:** A minimal Node.js HTTP service in `backend/` with a `GET
   /health` endpoint. It has no database and is not currently connected to the
   frontend.
@@ -22,8 +23,8 @@ collectible celebrity-card collection.
   public access; the API is private by default. A recent frontend build created
   its Docker image, but its push failed because the `celestudy` Artifact
   Registry repository did not exist in the selected Google Cloud project.
-- **Not implemented yet:** Cloud synchronization for study progress, an in-app
-  suggestion review workflow, and an AI feature inside the running app.
+- **Not implemented yet:** An in-app suggestion review workflow and an AI
+  feature inside the running app.
 
 ## Technology
 
@@ -33,11 +34,12 @@ collectible celebrity-card collection.
 - Cloud deployment: Google Cloud Build, Artifact Registry, and Cloud Run
 - Development assistance: GitHub Copilot (see [AI tool usage](#ai-tool-usage))
 
-## Configure shared card suggestions
+## Configure Firebase accounts and suggestions
 
-Shared suggestions use Firebase email/password authentication, Cloud Firestore,
-and Cloud Storage. They are stored for review and do not enter card drops
-automatically. To enable them:
+Accounts, cloud-synced progress, profiles, and card suggestions use Firebase
+email/password authentication, Cloud Firestore, and Cloud Storage. Suggestions
+are stored for review and do not enter card drops automatically. To enable
+these features:
 
 1. Create a Firebase project and register a web app. In Firebase Authentication,
    enable the **Email/Password** provider. Create a Firestore database and enable
@@ -53,11 +55,15 @@ automatically. To enable them:
    firebase deploy --only firestore:rules,storage
    ```
 
-The rules require verified email accounts, limit submissions to the signed-in
-user, and restrict uploaded images to JPEG, PNG, or WebP files up to 5 MB.
-Firebase setup is required for the suggestion form; the rest of the app works
-without it. The Firebase project owner can review submissions in the Firebase
-console.
+The rules restrict profiles, usernames, and progress documents to their owning
+account. They require verified email accounts for card suggestions and restrict
+uploaded images to JPEG, PNG, or WebP files up to 5 MB. The username is unique
+and fixed after sign-up; the first name and profile picture can be changed
+later. New accounts import the current browser's guest progress; signing in to
+an existing account loads its cloud progress instead of merging unrelated guest
+progress. Firebase setup is required for accounts and shared suggestions;
+without it, the app continues to work with browser-local progress. The Firebase
+project owner can review suggestions in the Firebase console.
 
 ## Run locally
 

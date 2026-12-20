@@ -33,8 +33,8 @@
             <div><strong>Small steps add up.</strong><p>Every focused minute counts.</p></div>
           </div>
           <button class="profile-mini" data-view-link="profile">
-            <span class="avatar">J</span>
-            <span class="profile-mini-name"><strong>Jamie Parker</strong><small>Curious collector</small></span>
+              <span class="avatar" id="sidebar-avatar">J</span>
+              <span class="profile-mini-name"><strong id="sidebar-profile-name">Jamie Parker</strong><small id="sidebar-profile-handle">Curious collector</small></span>
             <span class="profile-more">···</span>
           </button>
         </div>
@@ -46,6 +46,7 @@
           <div class="topbar-right">
             <span class="today-label" id="today-label"></span>
             <span class="token-pill"><span>✦</span><strong id="token-count">0</strong><small>tokens</small></span>
+            <button class="button button-outline button-small account-button" id="account-button" data-action="open-account">Sign in</button>
             <button class="mobile-menu" aria-label="Open navigation" data-action="toggle-menu">☰</button>
           </div>
         </header>
@@ -74,6 +75,7 @@
     <dialog id="session-dialog" class="dialog session-dialog" aria-labelledby="session-dialog-title"></dialog>
     <dialog id="badge-dialog" class="dialog badge-dialog" aria-labelledby="badge-dialog-title"></dialog>
     <dialog id="suggestion-dialog" class="dialog suggestion-dialog" aria-labelledby="suggestion-dialog-title"></dialog>
+    <dialog id="account-dialog" class="dialog account-dialog" aria-labelledby="account-dialog-title"></dialog>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
