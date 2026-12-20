@@ -119,9 +119,10 @@ gcloud builds submit --config=backend/cloudbuild.yaml .
 
 Both configs default to region `us-central1` and Artifact Registry repository
 `celestudy`. They use the project selected in `gcloud config`. The frontend
-config builds from the root `Dockerfile`; the backend config builds from
-`backend/Dockerfile`. The frontend is deployed with public access, while the
-backend deployment disables unauthenticated access.
+config builds from the repository root with the root `Dockerfile`; the backend
+config uses `backend` as its build context and `Dockerfile` within that context.
+The frontend is deployed with public access, while the backend deployment
+disables unauthenticated access.
 
 To override the defaults, pass Cloud Build substitutions, for example:
 
