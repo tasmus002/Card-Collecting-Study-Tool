@@ -11,9 +11,10 @@ collectible celebrity-card collection.
   between sessions), selectable card sets (including a pool of all sets),
   duplicate cards that can be kept or exchanged for 10 tokens, token boosts,
   classes, a calendar and task list, achievements, and an eight-slot binder.
-- **Saved data:** The frontend stores progress in this browser by default.
-  Optional Firebase email/password accounts can sync card collections,
-  duplicates, tokens, badges, and focus progress across devices.
+- **Saved data:** The frontend stores progress, profile name, and an optional
+  profile picture in this browser by default. Optional Firebase email/password
+  accounts can sync profiles, card collections, duplicates, tokens, badges, and
+  focus progress across devices.
 - **Backend:** A minimal Node.js HTTP service in `backend/` with a `GET
   /health` endpoint. It has no database and is not currently connected to the
   frontend.
@@ -56,11 +57,12 @@ Cloud Firestore, and Cloud Storage:
 The rules restrict profiles, usernames, and progress documents to their owning
 account. They require verified email accounts for card suggestions and restrict
 uploaded images to JPEG, PNG, or WebP files up to 5 MB. The username is unique
-and fixed after sign-up; the first name and profile picture can be changed
-later. New accounts import the current browser's guest progress; signing in to
-an existing account loads its cloud progress instead of merging unrelated guest
-progress. Firebase may have usage limits or charges; skip this setup to keep
-the app local-only.
+and fixed after sign-up; the name and profile picture can be changed later.
+Without Firebase, edit the profile from the **My profile** page; it is saved
+only in that browser and does not sync to other devices. New Firebase accounts
+import the current browser's guest progress; signing in to an existing account
+loads its cloud progress instead of merging unrelated guest progress. Firebase
+may have usage limits or charges; skip this setup to keep the app local-only.
 The Firebase project owner can review suggestions in the Firebase console.
 
 ## Run locally

@@ -57,9 +57,25 @@ const COLOR_CLASS = { lilac: "color-lilac", peach: "color-peach", mint: "color-m
 const STORE_KEY = "study-club-v1";
 const ACCOUNT_STATE_PREFIX = `${STORE_KEY}-user-`;
 const PENDING_SIGNUP_PREFIX = `${STORE_KEY}-pending-signup-`;
+const PROFILE_STORAGE_KEY = `${STORE_KEY}-profile`;
 const freshState = () => window.CELESTUDY_STATE_CORE.freshState();
 function dateKey(date) { return window.CELESTUDY_STATE_CORE.dateKey(date); }
 function restoreState(saved) { return window.CELESTUDY_STATE_CORE.restoreState(saved, SETS); }
+function loadLocalProfile() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY));
+    if (!saved || typeof saved.firstName !== "string") return null;
+    return {
+      firstName: saved.firstName,
+      pictureUrl: typeof saved.pictureUrl === "string" && /^data:image\/(?:jpeg|png|webp);base64,/.test(saved.pictureUrl)
+        ? saved.pictureUrl
+        : ""
+    };
+  } catch (error) {
+    console.warn("Could not load the saved profile.", error);
+    return null;
+  }
+}
 function loadState(storageKey = STORE_KEY) {
   try {
     return restoreState(JSON.parse(localStorage.getItem(storageKey)));
@@ -69,6 +85,7 @@ function loadState(storageKey = STORE_KEY) {
   }
 }
 let state = loadState();
+let localProfile = loadLocalProfile();
 const view = document.getElementById("view");
 let activeFilter = "all";
 let achievementPage = 0;
@@ -365,6 +382,9 @@ function showToast(message) {
   clearTimeout(toastTimeout);
   toastTimeout = setTimeout(() => toast.classList.remove("show"), 2800);
 }
+function visibleProfile() {
+  return currentProfile || (!firebaseConfigured ? localProfile : null);
+}
 function updateChrome() {
   document.getElementById("token-count").textContent = state.tokens;
   document.getElementById("class-count").textContent = `${state.classes.length}/7`;
@@ -374,10 +394,11 @@ function updateChrome() {
   document.getElementById("page-crumb").textContent = labels[state.view] || "Home";
   document.querySelectorAll(".nav-link").forEach(button => button.classList.toggle("active", button.dataset.viewLink === state.view));
   document.title = `${labels[state.view] || "Home"} — Celestudy`;
-  const displayName = currentProfile?.firstName || "Jamie Parker";
+  const profile = visibleProfile();
+  const displayName = profile?.firstName || "Jamie Parker";
   document.getElementById("sidebar-profile-name").textContent = displayName;
-  document.getElementById("sidebar-profile-handle").textContent = currentProfile?.username ? `@${currentProfile.username}` : currentUser ? currentUser.email : "Curious collector";
-  setAvatar(document.getElementById("sidebar-avatar"), displayName, currentProfile?.pictureUrl);
+  document.getElementById("sidebar-profile-handle").textContent = profile?.username ? `@${profile.username}` : currentUser ? currentUser.email : "Curious collector";
+  setAvatar(document.getElementById("sidebar-avatar"), displayName, profile?.pictureUrl);
   const accountButton = document.getElementById("account-button");
   accountButton.hidden = !firebaseConfigured;
   accountButton.textContent = currentUser ? "Account" : "Sign in";
@@ -424,6 +445,7 @@ function setTabs(selected, actionName = "choose-set", all = false, includeAll = 
     ${Object.entries(SETS).map(([id, set]) => `<button class="${all ? "filter-chip" : "set-choice"} ${selected === id ? "selected" : ""}" data-action="${actionName}" data-set="${id}">${all ? "" : `<span class="set-emoji">${set.emoji}</span>`}<span class="${all ? "" : "set-name"}">${set.name}</span></button>`).join("")}`;
 }
 function renderDashboard() {
+  const profile = visibleProfile();
   const activeCards = state.activeSet === "all" ? Object.keys(SETS).flatMap(id => getOwned(id)).length : getOwned(state.activeSet).length;
   const activeCardTotal = state.activeSet === "all" ? Object.values(SETS).reduce((total, set) => total + set.cards.length, 0) : SETS[state.activeSet].cards.length;
   const tasks = state.tasks.filter(task => task.date === state.selectedDate).slice(0, 3);
@@ -444,7 +466,7 @@ function renderDashboard() {
       : state.timerRunning ? `<button class="button button-primary" data-action="pause-timer">Pause session</button><button class="button button-outline" data-action="reset-timer">Reset</button>`
         : `<button class="button button-primary" data-action="start-timer">${state.timerSeconds < state.focusDurationSeconds ? "Resume session" : "Start focusing"} <span>→</span></button><button class="button button-outline" data-action="reset-timer">Reset</button>`;
   view.innerHTML = `
-    <div class="page-heading"><div><div class="eyebrow">YOUR LITTLE CORNER OF THE INTERNET</div><h1>Good ${greeting()}, ${escapeHtml(currentProfile?.firstName || "Jamie")} <span class="banner-spark">✦</span></h1><p>A little focus today goes a long way. Ready when you are.</p></div></div>
+    <div class="page-heading"><div><div class="eyebrow">YOUR LITTLE CORNER OF THE INTERNET</div><h1>Good ${greeting()}, ${escapeHtml(profile?.firstName || "Jamie")} <span class="banner-spark">✦</span></h1><p>A little focus today goes a long way. Ready when you are.</p></div></div>
     <div class="dashboard-grid">
       <div class="left-stack">
         <section class="welcome-banner"><div class="eyebrow">YOUR NEXT REWARD IS WAITING</div><h2>Focus a little. Collect a lot.</h2><p>Every 25 focused minutes gets you closer to a surprise card drop.</p></section>
@@ -546,6 +568,7 @@ function badgeTile(badge, earned) {
   </button>`;
 }
 function renderProfile() {
+  const profile = visibleProfile();
   const filled = state.binder.filter(Boolean).length;
   const ownedTotal = Object.values(state.owned).reduce((sum, items) => sum + items.length, 0);
   const earnedBadges = BADGES.filter(badge => state.earnedBadgeIds.includes(badge.id));
@@ -554,9 +577,9 @@ function renderProfile() {
   achievementPage = Math.min(achievementPage, Math.max(0, badgePageCount - 1));
   const visibleEarned = earnedBadges.slice(achievementPage * 3, achievementPage * 3 + 3);
   view.innerHTML = `
-    <div class="page-heading"><div><div class="eyebrow">A SPACE THAT'S ALL YOURS</div><h1>My profile</h1><p>A little corner to show off your growing collection.</p></div>${firebaseConfigured ? `<button class="button button-outline button-small" data-action="open-account">${currentProfile ? "Edit profile" : "Sign in or create account"}</button>` : ""}</div>
+    <div class="page-heading"><div><div class="eyebrow">A SPACE THAT'S ALL YOURS</div><h1>My profile</h1><p>A little corner to show off your growing collection.</p></div><button class="button button-outline button-small" data-action="open-account">${firebaseConfigured ? currentProfile ? "Edit profile" : "Sign in or create account" : "Edit profile"}</button></div>
     <section class="panel page-panel">
-      <div class="profile-hero"><span class="avatar profile-avatar" id="profile-avatar">${currentProfile?.pictureUrl ? `<img src="${escapeHtml(currentProfile.pictureUrl)}" alt="">` : escapeHtml((currentProfile?.firstName || "Jamie").slice(0, 1).toUpperCase())}</span><div><h2>${escapeHtml(currentProfile?.firstName || "Jamie Parker")}</h2><p>${currentProfile?.username ? `@${escapeHtml(currentProfile.username)}` : "Curious collector"} · Studying one session at a time</p></div><div class="profile-stats"><div class="profile-stat"><strong>${ownedTotal}</strong><small>cards collected</small></div><div class="profile-stat"><strong>${state.tokens}</strong><small>tokens saved</small></div><div class="profile-stat"><strong>${filled}/8</strong><small>binder slots</small></div></div></div>
+      <div class="profile-hero"><span class="avatar profile-avatar" id="profile-avatar">${profile?.pictureUrl ? `<img src="${escapeHtml(profile.pictureUrl)}" alt="">` : escapeHtml((profile?.firstName || "Jamie").slice(0, 1).toUpperCase())}</span><div><h2>${escapeHtml(profile?.firstName || "Jamie Parker")}</h2><p>${profile?.username ? `@${escapeHtml(profile.username)}` : "Curious collector"} · Studying one session at a time</p></div><div class="profile-stats"><div class="profile-stat"><strong>${ownedTotal}</strong><small>cards collected</small></div><div class="profile-stat"><strong>${state.tokens}</strong><small>tokens saved</small></div><div class="profile-stat"><strong>${filled}/8</strong><small>binder slots</small></div></div></div>
     </section>
     <section class="panel achievements-panel">
       <div class="panel-header achievement-header"><div><h2 class="panel-title">Achievements</h2><p class="panel-subtitle">${earnedBadges.length} of ${BADGES.length} badges earned</p></div><div class="badge-carousel-controls"><span>${earnedBadges.length ? `${achievementPage + 1} / ${badgePageCount}` : "No badges yet"}</span><button data-action="badges-prev" aria-label="Previous earned badges" ${achievementPage === 0 ? "disabled" : ""}>‹</button><button data-action="badges-next" aria-label="Next earned badges" ${achievementPage >= badgePageCount - 1 ? "disabled" : ""}>›</button></div></div>
@@ -822,7 +845,18 @@ function renderAccountDialog() {
   const dialog = document.getElementById("account-dialog");
   if (!dialog) return;
   const closeButton = `<button type="button" class="dialog-close" data-action="close-account" aria-label="Close">×</button>`;
-  if (!firebaseConfigured || !firebaseAuth || !firestore || !storage) {
+  if (!firebaseConfigured) {
+    dialog.innerHTML = `${closeButton}<div class="eyebrow">YOUR PROFILE</div><h2 id="account-dialog-title">Edit your profile</h2><p>Your name and picture are saved in this browser. They’ll be here when you come back on this device.</p>
+      <form id="profile-form" data-profile-mode="local">
+        <label for="profile-first-name">Name</label><input id="profile-first-name" name="firstName" maxlength="40" autocomplete="name" value="${escapeHtml(localProfile?.firstName || "")}" required>
+        <label for="profile-picture">Profile picture</label><input id="profile-picture" name="picture" type="file" accept="image/jpeg,image/png,image/webp">
+        <small class="suggestion-help">JPEG, PNG, or WebP · max 5 MB</small>
+        ${localProfile?.pictureUrl ? `<label class="remove-picture-option"><input name="removePicture" type="checkbox" value="yes"> Remove current profile picture</label>` : ""}
+        <button class="button button-primary dialog-submit" type="submit">Save changes <span>→</span></button>
+      </form>`;
+    return;
+  }
+  if (!firebaseAuth || !firestore || !storage) {
     dialog.innerHTML = `${closeButton}<div class="eyebrow">YOUR ACCOUNT</div><h2 id="account-dialog-title">Firebase setup needed</h2><p>${escapeHtml(firebaseSetupError || "Configure Firebase in frontend/firebase-config.js to create an account and sync your collection.")}</p>`;
     return;
   }
@@ -848,7 +882,7 @@ function renderAccountDialog() {
   if (!currentProfile) {
     dialog.innerHTML = `${closeButton}<div class="eyebrow">ONE LAST STEP</div><h2 id="account-dialog-title">Set up your profile</h2><p>Your collection will be saved to ${escapeHtml(currentUser.email)}. A profile picture is optional.</p>
       <form id="profile-form" data-profile-mode="setup">
-        <label for="profile-first-name">First name</label><input id="profile-first-name" name="firstName" maxlength="40" autocomplete="given-name" required>
+        <label for="profile-first-name">Name</label><input id="profile-first-name" name="firstName" maxlength="40" autocomplete="name" required>
         <label for="profile-username">Username</label><input id="profile-username" name="username" maxlength="20" minlength="3" pattern="[A-Za-z0-9_]{3,20}" autocomplete="username" required>
         <small class="suggestion-help">3–20 letters, numbers, or underscores. Usernames are unique and can't be changed later.</small>
         <label for="profile-picture">Profile picture (optional)</label><input id="profile-picture" name="picture" type="file" accept="image/jpeg,image/png,image/webp">
@@ -860,7 +894,7 @@ function renderAccountDialog() {
   }
   dialog.innerHTML = `${closeButton}<div class="eyebrow">YOUR ACCOUNT</div><h2 id="account-dialog-title">Edit your profile</h2><p>Your progress is saved to your account when you make changes.</p>
     <form id="profile-form" data-profile-mode="edit">
-      <label for="profile-first-name">First name</label><input id="profile-first-name" name="firstName" maxlength="40" autocomplete="given-name" value="${escapeHtml(currentProfile.firstName)}" required>
+      <label for="profile-first-name">Name</label><input id="profile-first-name" name="firstName" maxlength="40" autocomplete="name" value="${escapeHtml(currentProfile.firstName)}" required>
       <label for="profile-username">Username</label><input id="profile-username" value="${escapeHtml(currentProfile.username)}" readonly>
       <label for="profile-picture">Profile picture</label><input id="profile-picture" name="picture" type="file" accept="image/jpeg,image/png,image/webp">
       <small class="suggestion-help">JPEG, PNG, or WebP · max 5 MB</small>
@@ -907,7 +941,55 @@ async function createEmailAccount(email, password) {
     showToast("Account created, but the verification email could not be sent.");
   }
 }
+async function profilePictureDataUrl(file) {
+  const image = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 256;
+    const size = Math.min(image.width, image.height);
+    const left = (image.width - size) / 2;
+    const top = (image.height - size) / 2;
+    canvas.getContext("2d").drawImage(image, left, top, size, size, 0, 0, 256, 256);
+    return canvas.toDataURL("image/webp", 0.82);
+  } finally {
+    image.close();
+  }
+}
+async function saveLocalProfile(form) {
+  const data = new FormData(form);
+  const firstName = String(data.get("firstName") || "").trim();
+  const picture = data.get("picture");
+  const hasPicture = picture instanceof File && picture.size > 0;
+  if (!firstName || firstName.length > 40) { showToast("Enter a name up to 40 characters."); return; }
+  if (hasPicture && (!["image/jpeg", "image/png", "image/webp"].includes(picture.type) || picture.size > 5 * 1024 * 1024)) {
+    showToast("Choose a JPEG, PNG, or WebP profile picture smaller than 5 MB.");
+    return;
+  }
+  const submitButton = form.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  try {
+    const pictureUrl = hasPicture
+      ? await profilePictureDataUrl(picture)
+      : data.get("removePicture") === "yes" ? "" : localProfile?.pictureUrl || "";
+    const nextProfile = { firstName, pictureUrl };
+    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(nextProfile));
+    localProfile = nextProfile;
+    render();
+    document.getElementById("account-dialog").close();
+    showToast("Profile saved in this browser.");
+  } catch (error) {
+    console.error("Could not save the local profile.", error);
+    showToast("Could not save your profile in this browser. Check available browser storage and try again.");
+  } finally {
+    if (submitButton.isConnected) submitButton.disabled = false;
+  }
+}
 async function saveProfile(form) {
+  if (form.dataset.profileMode === "local") {
+    await saveLocalProfile(form);
+    return;
+  }
   if (!currentUser) return;
   const user = currentUser;
   const data = new FormData(form);
