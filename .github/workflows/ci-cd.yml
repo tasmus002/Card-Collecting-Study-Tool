@@ -131,7 +131,7 @@ jobs:
             candidate_url="$(gcloud run services describe "$GCP_CLOUD_RUN_SERVICE" \
               --region "$GCP_REGION" \
               --project "$GCP_PROJECT_ID" \
-              --format="value(status.traffic[?tag=${tag}].url)")"
+              --format=json | python3 -c 'import json,sys; tag=sys.argv[1]; print(next((entry["url"] for entry in json.load(sys.stdin)["status"]["traffic"] if entry.get("tag") == tag and "url" in entry), ""))' "$tag")"
             if [[ -n "$candidate_url" ]]; then
               break
             fi
@@ -160,7 +160,7 @@ jobs:
           candidate_revision="$(gcloud run services describe "$GCP_CLOUD_RUN_SERVICE" \
             --region "$GCP_REGION" \
             --project "$GCP_PROJECT_ID" \
-            --format="value(status.traffic[?tag=${tag}].revisionName)")"
+            --format=json | python3 -c 'import json,sys; tag=sys.argv[1]; print(next((entry["revisionName"] for entry in json.load(sys.stdin)["status"]["traffic"] if entry.get("tag") == tag and "revisionName" in entry), ""))' "$tag")"
           if [[ -z "$candidate_revision" ]]; then
             echo "::error::Could not determine the candidate revision name."
             exit 1
